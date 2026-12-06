@@ -224,35 +224,29 @@
             <div class="notes-list">
                 {% for note in notes %}
                 <div class="note-list-item">
-                    <a href="{{ url_for('note_detail', id=note.id) }}" class="note-list-thumb flex-shrink-0" title="{{ note.title }}">
-                        {% if note.thumb_path %}
-                        <img src="{{ url_for('thumbnail_note', id=note.id) }}" alt="{{ note.title }} önizleme" loading="lazy">
-                        {% else %}
-                        <i class="fa-solid fa-file-pdf text-danger fs-4"></i>
-                        {% endif %}
-                    </a>
-
-                    <div class="min-w-0 flex-grow-1">
-                        <div class="d-flex align-items-center flex-wrap gap-1 mb-1">
+                    <a href="{{ url_for('note_detail', id=note.id) }}" class="note-list-body-link">
+                        <div class="note-list-header">
+                            <h3 class="note-list-title" title="{{ note.title }}">{{ note.title }}</h3>
                             <span class="badge-custom {{ note.badge_class_for_level }}">{{ note.class_level }}. Sınıf</span>
                             <span class="badge-custom {{ note.badge_class_for_exam }}">{{ note.exam_type }}</span>
                         </div>
 
-                        <h3 class="note-list-title mb-1" title="{{ note.title }}">
-                            <a href="{{ url_for('note_detail', id=note.id) }}" class="text-decoration-none text-dark hover-teal">{{ note.title }}</a>
-                        </h3>
-
-                        <div class="d-flex align-items-center flex-wrap gap-2 small text-muted">
+                        <div class="note-list-meta">
                             <span class="text-teal fw-semibold"><i class="fa-solid fa-book-open me-1"></i>{{ note.course_name }}</span>
-                            <span class="badge bg-light text-secondary border" style="font-size: 0.7rem;">{{ note.department }}</span>
-                            <span><i class="fa-regular fa-file-lines me-1"></i>{% if note.file_count > 1 %}{{ note.file_count }} PDF • {% endif %}{{ note.page_count or 1 }} Sayfa</span>
-                            <span><i class="fa-solid fa-download me-1 text-teal"></i>{{ note.download_count }}</span>
-                            <span><i class="fa-solid fa-hard-drive me-1"></i>{{ note.formatted_size }}</span>
-                            <span><i class="fa-regular fa-calendar me-1"></i>{{ note.formatted_date }}</span>
+                            <span class="note-list-dot">•</span>
+                            <span>{{ note.department }}</span>
+                            <span class="note-list-dot">•</span>
+                            <span>{% if note.file_count > 1 %}{{ note.file_count }} PDF, {% endif %}{{ note.page_count or 1 }} Sayfa</span>
+                            <span class="note-list-dot">•</span>
+                            <span>{{ note.formatted_size }}</span>
+                            <span class="note-list-dot">•</span>
+                            <span title="İndirme Sayısı"><i class="fa-solid fa-download me-1 text-teal"></i>{{ note.download_count }}</span>
+                            <span class="note-list-dot">•</span>
+                            <span>{{ note.formatted_date }}</span>
                         </div>
-                    </div>
+                    </a>
 
-                    <div class="note-list-actions flex-shrink-0">
+                    <div class="note-list-actions">
                         <div class="d-flex align-items-center gap-1">
                             <button type="button" class="btn-vote" data-note-id="{{ note.id }}" data-vote-type="up" title="Faydalı Buldum">
                                 <i class="fa-regular fa-thumbs-up"></i>

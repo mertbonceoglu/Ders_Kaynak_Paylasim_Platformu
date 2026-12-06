@@ -118,6 +118,8 @@ def test_list_view_and_pagination(client):
     assert b"badge-file-pdf" not in res_list.data
     assert b"btn-report" not in res_list.data
     assert b"fa-circle-info" not in res_list.data
+    assert b"note-list-thumb" not in res_list.data
+    assert b"/thumbnail/" not in res_list.data
 
     res_cards = client.get('/?view=cards&page=1')
     assert res_cards.status_code == 200

@@ -1563,16 +1563,17 @@ main {
 .notes-list {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .note-list-item {
   background: var(--neutral-surface);
   border: 1px solid var(--neutral-border);
   border-radius: var(--radius-md);
-  padding: 0.85rem 1rem;
+  padding: 0.65rem 0.95rem;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 1rem;
   box-shadow: var(--shadow-sm);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
@@ -1584,44 +1585,90 @@ main {
   transform: translateY(-1px);
 }
 
-.note-list-thumb {
-  width: 68px;
-  height: 82px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--neutral-border);
-  background: var(--neutral-surface-2);
-  overflow: hidden;
+.note-list-body-link {
+  min-width: 0;
+  flex: 1 1 auto;
+  text-decoration: none;
+  color: inherit;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
-.note-list-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top center;
+.note-list-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  min-width: 0;
 }
 
 .note-list-title {
-  font-size: 0.98rem;
+  font-size: 0.95rem;
   font-weight: 700;
   line-height: 1.35;
+  color: var(--neutral-heading);
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 100%;
+  transition: color 0.15s ease;
+}
+
+.note-list-body-link:hover .note-list-title {
+  color: var(--primary-700);
+}
+
+[data-theme="dark"] .note-list-body-link:hover .note-list-title {
+  color: #5eead4;
+}
+
+.note-list-header .badge-custom {
+  font-size: 0.68rem;
+  padding: 0.14rem 0.45rem;
+}
+
+.note-list-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.45rem;
+  font-size: 0.78rem;
+  color: var(--neutral-muted);
+}
+
+.note-list-dot {
+  opacity: 0.45;
+  user-select: none;
 }
 
 .note-list-actions {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 0.5rem;
+  flex-shrink: 0;
+  gap: 0.55rem;
+}
+
+.note-list-actions .btn-vote {
+  font-size: 0.76rem;
+  padding: 0.22rem 0.45rem;
+}
+
+.note-list-actions .btn-outline-action,
+.note-list-actions .btn-primary-action {
+  padding: 0.36rem 0.65rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
 }
 
 @media (max-width: 767.98px) {
   .note-list-item {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+    padding: 0.75rem 0.85rem;
   }
 
   .note-list-title {
@@ -1630,10 +1677,8 @@ main {
 
   .note-list-actions {
     width: 100%;
-    flex-direction: row;
     flex-wrap: wrap;
     justify-content: space-between;
-    align-items: center;
     padding-top: 0.5rem;
     border-top: 1px solid var(--neutral-border);
   }

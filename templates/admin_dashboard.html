@@ -27,8 +27,8 @@
 
     <!-- ÖZET İSTATİSTİK KARTLARI -->
     <div class="row g-3 mb-4">
-        <div class="col-md-4">
-            <div class="card border-0 shadow-sm rounded-4 p-3 bg-white border-start border-warning border-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card h-100 border-0 shadow-sm rounded-4 p-3 bg-white border-start border-warning border-4">
                 <div class="d-flex align-items-center justify-content-between">
                     <div>
                         <div class="text-muted small fw-semibold text-uppercase">Onay Bekleyen Notlar</div>
@@ -40,8 +40,8 @@
                 </div>
             </div>
         </div>
-        <div class="col-md-4">
-            <div class="card border-0 shadow-sm rounded-4 p-3 bg-white border-start border-success border-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card h-100 border-0 shadow-sm rounded-4 p-3 bg-white border-start border-success border-4">
                 <div class="d-flex align-items-center justify-content-between">
                     <div>
                         <div class="text-muted small fw-semibold text-uppercase">Yayındaki Onaylı Notlar</div>
@@ -53,8 +53,8 @@
                 </div>
             </div>
         </div>
-        <div class="col-md-4">
-            <div class="card border-0 shadow-sm rounded-4 p-3 bg-white border-start border-danger border-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card h-100 border-0 shadow-sm rounded-4 p-3 bg-white border-start border-danger border-4">
                 <div class="d-flex align-items-center justify-content-between">
                     <div>
                         <div class="text-muted small fw-semibold text-uppercase">Şikayet Edilen İçerikler</div>
@@ -62,6 +62,20 @@
                     </div>
                     <div class="rounded-circle bg-danger bg-opacity-10 text-danger p-3 fs-3">
                         <i class="fa-solid fa-triangle-exclamation"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-sm-6 col-xl-3">
+            <div class="card h-100 border-0 shadow-sm rounded-4 p-3 bg-white border-start border-info border-4">
+                <div class="d-flex align-items-center justify-content-between">
+                    <div>
+                        <div class="text-muted small fw-semibold text-uppercase">Toplam PDF Boyutu</div>
+                        <h2 class="fw-bold mb-0 text-info">{{ total_pdf_size_formatted }}</h2>
+                        <div class="small text-muted">{{ total_pdf_files }} PDF dosyası</div>
+                    </div>
+                    <div class="rounded-circle bg-info bg-opacity-10 text-info p-3 fs-3">
+                        <i class="fa-solid fa-hard-drive"></i>
                     </div>
                 </div>
             </div>

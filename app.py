@@ -1162,6 +1162,24 @@ def admin_logout():
     return redirect(url_for('index'))
 
 
+def format_storage_size(num_bytes: int) -> str:
+    """Toplam depolama boyutunu insan tarafından okunabilir biçimde döndürür."""
+    if not num_bytes or num_bytes <= 0:
+        return "0 B"
+    if num_bytes < 1024:
+        return f"{int(num_bytes)} B"
+    size = float(num_bytes) / 1024.0
+    for unit in ('KB', 'MB'):
+        if size < 1024.0:
+            return f"{size:.1f} {unit}"
+        size /= 1024.0
+    for unit in ('GB', 'TB'):
+        if size < 1024.0 or unit == 'TB':
+            return f"{size:.2f} {unit}"
+        size /= 1024.0
+    return f"{size:.2f} TB"
+
+
 @app.route('/admin')
 @admin_required
 def admin_dashboard():
@@ -1171,6 +1189,19 @@ def admin_dashboard():
     reported_notes = Note.query.filter(Note.report_count > 0).order_by(desc(Note.report_count)).all()
     recent_comments = Comment.query.order_by(desc(Comment.created_at)).limit(50).all()
     all_requests = NoteRequest.query.order_by(NoteRequest.is_fulfilled.asc(), desc(NoteRequest.created_at)).limit(50).all()
+
+    all_notes = pending_notes + approved_notes
+    total_pdf_bytes = 0
+    total_pdf_files = 0
+    for n in all_notes:
+        if n.files:
+            files_sum = sum((f.file_size or 0) for f in n.files)
+            total_pdf_bytes += files_sum if files_sum > 0 else (n.file_size or 0)
+            total_pdf_files += len(n.files)
+        else:
+            total_pdf_bytes += (n.file_size or 0)
+            total_pdf_files += 1
+    total_pdf_size_formatted = format_storage_size(total_pdf_bytes)
 
     return render_template(
         'admin_dashboard.html',
@@ -1185,6 +1216,8 @@ def admin_dashboard():
         reported_count=len(reported_notes),
         comments_count=len(recent_comments),
         requests_count=len(all_requests),
+        total_pdf_size_formatted=total_pdf_size_formatted,
+        total_pdf_files=total_pdf_files,
     )
 
 

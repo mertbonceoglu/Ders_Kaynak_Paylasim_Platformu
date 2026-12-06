@@ -605,3 +605,57 @@ def test_month_year_date_format_and_ascii_download_filename(client):
         assert dl.status_code == 200
         disp = dl.headers.get('Content-Disposition', '')
         assert 'Ayrik_Matematik_Ozeti.pdf' in disp
+
+
+def test_admin_dashboard_shows_total_pdf_size(client):
+    """Yönetici paneli tüm notların toplam PDF boyutunu ve dosya sayısını kota yüzdesi olmadan göstermelidir."""
+    from app import format_storage_size
+
+    with app.app_context():
+        fixture_note = Note.query.first()
+        fixture_size = fixture_note.file_size or 0
+
+        pending_note = Note(
+            title="Coklu PDF Bekleyen Not",
+            department="Bilgisayar Mühendisliği",
+            course_code="BIL202",
+            course_name="VERİ YAPILARI",
+            class_level=2,
+            exam_type="Final",
+            file_path="multi_1.pdf",
+            file_type="pdf",
+            file_size=1536 * 1024,
+            page_count=10,
+            is_approved=False,
+        )
+        db.session.add(pending_note)
+        db.session.flush()
+        db.session.add(NoteFile(
+            note_id=pending_note.id,
+            original_name="hafta1.pdf",
+            file_path="multi_1.pdf",
+            file_size=512 * 1024,
+            page_count=4,
+            sort_order=0,
+        ))
+        db.session.add(NoteFile(
+            note_id=pending_note.id,
+            original_name="hafta2.pdf",
+            file_path="multi_2.pdf",
+            file_size=1024 * 1024,
+            page_count=6,
+            sort_order=1,
+        ))
+        db.session.commit()
+
+        expected_formatted = format_storage_size(fixture_size + 1536 * 1024)
+
+    login_res = client.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    assert login_res.status_code == 302
+
+    admin_res = client.get('/admin')
+    assert admin_res.status_code == 200
+    assert "Toplam PDF Boyutu".encode('utf-8') in admin_res.data
+    assert expected_formatted.encode('utf-8') in admin_res.data
+    assert "3 PDF dosyası".encode('utf-8') in admin_res.data
+    assert b"1 GB" not in admin_res.data

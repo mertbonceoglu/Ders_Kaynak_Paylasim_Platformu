@@ -87,6 +87,11 @@ def test_index_page(client):
     assert b"badge-file-pdf" not in response.data
     assert b"btn-report" not in response.data
     assert b"fa-circle-info" not in response.data
+    card_html = response.data.split(b"note-card-body-link", 1)[1]
+    idx_dept = card_html.index("Bilgisayar Mühendisliği".encode('utf-8'))
+    idx_course = card_html.index("İŞLETİM SİSTEMLERİ".encode('utf-8'))
+    idx_title = card_html.index("İşletim Sistemleri Temel Notları".encode('utf-8'))
+    assert idx_dept < idx_course < idx_title
 
 
 def test_index_filtering_and_turkish_search(client):
@@ -120,6 +125,11 @@ def test_list_view_and_pagination(client):
     assert b"fa-circle-info" not in res_list.data
     assert b"note-list-thumb" not in res_list.data
     assert b"/thumbnail/" not in res_list.data
+    list_html = res_list.data.split(b"note-list-body-link", 1)[1]
+    idx_dept = list_html.index("Bilgisayar Mühendisliği".encode('utf-8'))
+    idx_course = list_html.index("İŞLETİM SİSTEMLERİ".encode('utf-8'))
+    idx_title = list_html.index("İşletim Sistemleri Temel Notları".encode('utf-8'))
+    assert idx_dept < idx_course < idx_title
 
     res_cards = client.get('/?view=cards&page=1')
     assert res_cards.status_code == 200

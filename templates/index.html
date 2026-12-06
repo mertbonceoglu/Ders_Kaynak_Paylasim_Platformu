@@ -225,16 +225,20 @@
                 {% for note in notes %}
                 <div class="note-list-item">
                     <a href="{{ url_for('note_detail', id=note.id) }}" class="note-list-body-link">
-                        <div class="note-list-header">
-                            <h3 class="note-list-title" title="{{ note.title }}">{{ note.title }}</h3>
+                        <div class="note-list-top">
+                            <span class="note-list-dept">
+                                <i class="fa-solid fa-building-columns me-1"></i>{{ note.department }}
+                            </span>
                             <span class="badge-custom {{ note.badge_class_for_level }}">{{ note.class_level }}. Sınıf</span>
                             <span class="badge-custom {{ note.badge_class_for_exam }}">{{ note.exam_type }}</span>
                         </div>
 
+                        <h3 class="note-list-course-name" title="{{ note.course_name }}">
+                            <i class="fa-solid fa-book-open me-1"></i>{{ note.course_name }}
+                        </h3>
+
                         <div class="note-list-meta">
-                            <span class="text-teal fw-semibold"><i class="fa-solid fa-book-open me-1"></i>{{ note.course_name }}</span>
-                            <span class="note-list-dot">•</span>
-                            <span>{{ note.department }}</span>
+                            <span class="note-list-title" title="{{ note.title }}">{{ note.title }}</span>
                             <span class="note-list-dot">•</span>
                             <span>{% if note.file_count > 1 %}{{ note.file_count }} PDF, {% endif %}{{ note.page_count or 1 }} Sayfa</span>
                             <span class="note-list-dot">•</span>
@@ -307,18 +311,18 @@
                             </span>
                         </div>
 
-                        <!-- Tıklanabilir Kart Gövdesi (Detay Sayfasına Gider) -->
+                        <!-- Tıklanabilir Kart Gövdesi (Bölüm -> Ders Adı -> Not Başlığı) -->
                         <a href="{{ url_for('note_detail', id=note.id) }}" class="note-card-body-link">
-                            <h3 class="note-card-title" title="{{ note.title }}">
-                                {{ note.title }}
-                            </h3>
-                            <div class="note-card-course-name" title="{{ note.course_name }}">
-                                <i class="fa-solid fa-book-open text-teal flex-shrink-0"></i>
-                                <span class="text-truncate">{{ note.course_name }}</span>
-                            </div>
                             <div class="note-card-dept" title="{{ note.department }}">
                                 <i class="fa-solid fa-building-columns flex-shrink-0"></i>
                                 <span class="text-truncate">{{ note.department }}</span>
+                            </div>
+                            <h3 class="note-card-course-name" title="{{ note.course_name }}">
+                                <i class="fa-solid fa-book-open flex-shrink-0"></i>
+                                <span>{{ note.course_name }}</span>
+                            </h3>
+                            <div class="note-card-title" title="{{ note.title }}">
+                                {{ note.title }}
                             </div>
                             {% if note.description %}
                             <p class="note-card-desc" title="{{ note.description }}">

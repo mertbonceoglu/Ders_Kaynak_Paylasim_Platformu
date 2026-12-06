@@ -689,6 +689,17 @@ main {
   transition: transform 0.35s ease;
 }
 
+.note-card-thumb-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2.25rem;
+  color: #ef4444;
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(20, 184, 166, 0.08));
+}
+
 .note-card:hover .note-card-thumb-img {
   transform: scale(1.03);
 }
@@ -704,6 +715,27 @@ main {
   padding: 0.2rem 0.55rem;
   border-radius: 9999px;
   backdrop-filter: blur(4px);
+}
+
+.note-card-date {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--neutral-muted);
+  white-space: nowrap;
+}
+
+.note-card-body-link {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+}
+
+.note-card-body-link:hover .note-card-title {
+  color: var(--primary-700);
+}
+
+[data-theme="dark"] .note-card-body-link:hover .note-card-title {
+  color: #5eead4;
 }
 
 .course-code-tag {
@@ -737,21 +769,32 @@ main {
   font-size: 0.86rem;
   color: var(--primary-700);
   font-weight: 600;
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.25rem;
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.4rem;
+  min-width: 0;
 }
 
 [data-theme="dark"] .note-card-course-name {
   color: #5eead4;
 }
 
+.note-card-dept {
+  font-size: 0.76rem;
+  color: var(--neutral-muted);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  margin-bottom: 0.45rem;
+}
+
 .note-card-desc {
   font-size: 0.84rem;
   color: var(--neutral-muted);
   line-height: 1.5;
-  margin-bottom: 1rem;
+  margin-bottom: 0.85rem;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -846,12 +889,21 @@ main {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem 0;
+  gap: 0.5rem;
+  padding: 0.6rem 0;
   border-top: 1px solid var(--neutral-border);
-  border-bottom: 1px solid var(--neutral-border);
-  margin-bottom: 0.85rem;
+  margin-top: 0.5rem;
+  margin-bottom: 0.2rem;
   font-size: 0.8rem;
   color: var(--neutral-muted);
+}
+
+.note-card-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .vote-group {
@@ -1434,12 +1486,12 @@ main {
 }
 
 .notes-grid-4 .note-card {
-  padding: 0.9rem;
+  padding: 0.95rem;
 }
 
 .notes-grid-4 .note-card-thumb-wrap {
-  height: 110px;
-  margin-bottom: 0.65rem;
+  height: 124px;
+  margin-bottom: 0.7rem;
 }
 
 .notes-grid-4 .note-card-page-pill {
@@ -1454,28 +1506,34 @@ main {
 
 .notes-grid-4 .badge-custom {
   font-size: 0.68rem;
-  padding: 0.18rem 0.42rem;
+  padding: 0.18rem 0.48rem;
 }
 
 .notes-grid-4 .note-card-title {
-  font-size: 0.94rem;
-  line-height: 1.35;
-  margin: 0.45rem 0 0.3rem;
+  font-size: 0.95rem;
+  line-height: 1.36;
+  margin: 0.2rem 0 0.35rem;
 }
 
 .notes-grid-4 .note-card-course-name {
-  font-size: 0.78rem;
+  font-size: 0.8rem;
+  margin-bottom: 0.2rem;
+}
+
+.notes-grid-4 .note-card-dept {
+  font-size: 0.73rem;
   margin-bottom: 0.35rem;
 }
 
 .notes-grid-4 .note-card-desc {
   font-size: 0.76rem;
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.45rem;
 }
 
 .notes-grid-4 .note-meta-row {
-  padding: 0.48rem 0;
-  margin-bottom: 0.55rem;
+  padding: 0.55rem 0;
+  margin-top: 0.4rem;
+  margin-bottom: 0.15rem;
   font-size: 0.75rem;
 }
 
@@ -1490,14 +1548,14 @@ main {
 }
 
 .notes-grid-4 .note-actions-row {
-  gap: 0.32rem;
+  gap: 0.45rem;
 }
 
 .notes-grid-4 .note-actions-row .btn-outline-action,
 .notes-grid-4 .note-actions-row .btn-primary-action {
-  padding: 0.42rem 0.45rem;
-  font-size: 0.75rem;
-  gap: 0.24rem;
+  padding: 0.48rem 0.7rem;
+  font-size: 0.79rem;
+  gap: 0.32rem;
   white-space: nowrap;
 }
 
@@ -1556,9 +1614,9 @@ main {
 
 .note-list-actions {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.45rem;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 @media (max-width: 767.98px) {

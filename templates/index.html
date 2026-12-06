@@ -105,7 +105,7 @@
                                 type="text"
                                 name="q"
                                 class="form-control form-control-search"
-                                placeholder="Ders kodu, adı veya konu ara..."
+                                placeholder="Ders adı, bölüm veya konu ara..."
                                 value="{{ current_search }}"
                                 autocomplete="off"
                             >
@@ -234,14 +234,8 @@
 
                     <div class="min-w-0 flex-grow-1">
                         <div class="d-flex align-items-center flex-wrap gap-1 mb-1">
-                            <span class="course-code-tag">{{ note.course_code }}</span>
                             <span class="badge-custom {{ note.badge_class_for_level }}">{{ note.class_level }}. Sınıf</span>
                             <span class="badge-custom {{ note.badge_class_for_exam }}">{{ note.exam_type }}</span>
-                            {% if note.file_count > 1 %}
-                            <span class="badge-custom badge-file-pdf"><i class="fa-solid fa-layer-group"></i> {{ note.file_count }} PDF • {{ note.page_count or 1 }} Sayfa</span>
-                            {% else %}
-                            <span class="badge-custom badge-file-pdf"><i class="fa-solid fa-file-pdf"></i> PDF • {{ note.page_count or 1 }} Sayfa</span>
-                            {% endif %}
                         </div>
 
                         <h3 class="note-list-title mb-1" title="{{ note.title }}">
@@ -251,6 +245,7 @@
                         <div class="d-flex align-items-center flex-wrap gap-2 small text-muted">
                             <span class="text-teal fw-semibold"><i class="fa-solid fa-book-open me-1"></i>{{ note.course_name }}</span>
                             <span class="badge bg-light text-secondary border" style="font-size: 0.7rem;">{{ note.department }}</span>
+                            <span><i class="fa-regular fa-file-lines me-1"></i>{% if note.file_count > 1 %}{{ note.file_count }} PDF • {% endif %}{{ note.page_count or 1 }} Sayfa</span>
                             <span><i class="fa-solid fa-download me-1 text-teal"></i>{{ note.download_count }}</span>
                             <span><i class="fa-solid fa-hard-drive me-1"></i>{{ note.formatted_size }}</span>
                             <span><i class="fa-regular fa-calendar me-1"></i>{{ note.formatted_date }}</span>
@@ -267,18 +262,12 @@
                                 <i class="fa-regular fa-thumbs-down"></i>
                                 <span class="vote-count">{{ note.downvotes }}</span>
                             </button>
-                            <button type="button" class="btn-report" data-note-id="{{ note.id }}" data-note-title="{{ note.course_code }} - {{ note.title }}" title="Hatalı veya uygunsuz içerik bildir">
-                                <i class="fa-regular fa-flag"></i>
-                            </button>
                         </div>
 
                         <div class="d-flex align-items-center gap-1">
-                            <a href="{{ url_for('note_detail', id=note.id) }}" class="btn btn-sm btn-outline-action" title="Not Detayları">
-                                <i class="fa-solid fa-circle-info"></i> Detay
-                            </a>
                             <button type="button" class="btn btn-sm btn-outline-action btn-preview"
                                     data-note-id="{{ note.id }}"
-                                    data-note-title="{{ note.course_code }} - {{ note.title }}"
+                                    data-note-title="{{ note.title }}"
                                     data-file-type="{{ note.file_type }}"
                                     data-file-count="{{ note.file_count }}">
                                 <i class="fa-solid fa-eye"></i> Önizle
@@ -296,81 +285,58 @@
                 {% for note in notes %}
                 <div class="note-card">
                     <div>
-                        {% if note.thumb_path %}
-                        <a href="{{ url_for('note_detail', id=note.id) }}" class="note-card-thumb-wrap" title="{{ note.title }} önizlemesi">
+                        <a href="{{ url_for('note_detail', id=note.id) }}" class="note-card-thumb-wrap" title="{{ note.title }} detayları ve önizlemesi">
+                            {% if note.thumb_path %}
                             <img src="{{ url_for('thumbnail_note', id=note.id) }}" alt="{{ note.title }} ilk sayfa önizlemesi" class="note-card-thumb-img" loading="lazy">
+                            {% else %}
+                            <div class="note-card-thumb-placeholder">
+                                <i class="fa-regular fa-file-pdf"></i>
+                            </div>
+                            {% endif %}
                             <span class="note-card-page-pill">
                                 <i class="fa-regular fa-file-lines me-1"></i>{% if note.file_count > 1 %}{{ note.file_count }} PDF • {% endif %}{{ note.page_count or 1 }} Sayfa
                             </span>
                         </a>
-                        {% endif %}
 
-                        <!-- Üst Rozetler ve Format -->
+                        <!-- Üst Rozetler ve Tarih -->
                         <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-1">
-                            <div class="d-flex align-items-center gap-2">
-                                <span class="course-code-tag">{{ note.course_code }}</span>
+                            <div class="d-flex align-items-center gap-1 flex-wrap">
                                 <span class="badge-custom {{ note.badge_class_for_level }}">
                                     {{ note.class_level }}. Sınıf
                                 </span>
-                            </div>
-                            <div class="d-flex align-items-center gap-1">
                                 <span class="badge-custom {{ note.badge_class_for_exam }}">
                                     {{ note.exam_type }}
                                 </span>
-                                {% if note.file_count > 1 %}
-                                <span class="badge-custom badge-file-pdf" title="{{ note.file_count }} PDF Dosyası (ZIP)">
-                                    <i class="fa-solid fa-layer-group"></i> {{ note.file_count }} PDF
-                                </span>
-                                {% else %}
-                                <span class="badge-custom badge-file-pdf" title="PDF Belgesi ({{ note.page_count or 1 }} Sayfa)">
-                                    <i class="fa-solid fa-file-pdf"></i> PDF{% if not note.thumb_path %} • {{ note.page_count or 1 }}s{% endif %}
-                                </span>
-                                {% endif %}
                             </div>
-                        </div>
-
-                        <!-- Not Başlığı ve Ders Adı -->
-                        <h3 class="note-card-title" title="{{ note.title }}">
-                            <a href="{{ url_for('note_detail', id=note.id) }}" class="text-decoration-none text-dark hover-teal">
-                                {{ note.title }}
-                            </a>
-                        </h3>
-                        <div class="note-card-course-name d-flex align-items-center justify-content-between flex-wrap gap-1">
-                            <div class="min-w-0">
-                                <i class="fa-solid fa-book-open fs-6 text-teal me-1"></i>
-                                <span>{{ note.course_name }}</span>
-                            </div>
-                            <span class="badge bg-light text-secondary border small" style="font-size: 0.72rem;">
-                                {{ note.department }}
-                            </span>
-                        </div>
-
-                        <!-- Açıklama -->
-                        {% if note.description %}
-                        <p class="note-card-desc" title="{{ note.description }}">
-                            {{ note.description }}
-                        </p>
-                        {% endif %}
-                    </div>
-
-                    <div>
-                        <!-- Meta Bilgi Şeridi (İndirme, Boyut, Dönem) -->
-                        <div class="note-meta-row">
-                            <div class="d-flex align-items-center gap-3">
-                                <span title="İndirme Sayısı">
-                                    <i class="fa-solid fa-download me-1 text-teal"></i> {{ note.download_count }}
-                                </span>
-                                <span title="Dosya Boyutu">
-                                    <i class="fa-solid fa-hard-drive me-1 text-muted"></i> {{ note.formatted_size }}
-                                </span>
-                            </div>
-                            <span class="small text-muted" title="Eklenme Dönemi">
+                            <span class="note-card-date" title="Eklenme Dönemi">
                                 {{ note.formatted_date }}
                             </span>
                         </div>
 
-                        <!-- Oylama ve Hata Bildirimi Butonları -->
-                        <div class="d-flex align-items-center justify-content-between mb-3">
+                        <!-- Tıklanabilir Kart Gövdesi (Detay Sayfasına Gider) -->
+                        <a href="{{ url_for('note_detail', id=note.id) }}" class="note-card-body-link">
+                            <h3 class="note-card-title" title="{{ note.title }}">
+                                {{ note.title }}
+                            </h3>
+                            <div class="note-card-course-name" title="{{ note.course_name }}">
+                                <i class="fa-solid fa-book-open text-teal flex-shrink-0"></i>
+                                <span class="text-truncate">{{ note.course_name }}</span>
+                            </div>
+                            <div class="note-card-dept" title="{{ note.department }}">
+                                <i class="fa-solid fa-building-columns flex-shrink-0"></i>
+                                <span class="text-truncate">{{ note.department }}</span>
+                            </div>
+                            {% if note.description %}
+                            <p class="note-card-desc" title="{{ note.description }}">
+                                {{ note.description }}
+                            </p>
+                            {% endif %}
+                        </a>
+                    </div>
+
+                    <div class="note-card-bottom">
+                        <!-- Oylama & İndirme / Boyut Özeti -->
+                        <div class="note-meta-row">
                             <div class="vote-group">
                                 <button
                                     type="button"
@@ -394,31 +360,23 @@
                                 </button>
                             </div>
 
-                            <button
-                                type="button"
-                                class="btn-report"
-                                data-note-id="{{ note.id }}"
-                                data-note-title="{{ note.course_code }} - {{ note.title }}"
-                                title="Hatalı veya uygunsuz içerik bildir"
-                            >
-                                <i class="fa-regular fa-flag me-1"></i> Bildir
-                            </button>
+                            <div class="note-card-stats">
+                                <span title="İndirme Sayısı">
+                                    <i class="fa-solid fa-download me-1 text-teal"></i>{{ note.download_count }}
+                                </span>
+                                <span title="Dosya Boyutu">
+                                    <i class="fa-solid fa-hard-drive me-1"></i>{{ note.formatted_size }}
+                                </span>
+                            </div>
                         </div>
 
-                        <!-- Aksiyon Butonları (Detay, Önizle & İndir) -->
+                        <!-- Aksiyon Butonları (Önizle & İndir) -->
                         <div class="note-actions-row">
-                            <a
-                                href="{{ url_for('note_detail', id=note.id) }}"
-                                class="btn btn-outline-action"
-                                title="Not Detayları, Tam PDF Görüntüleyici ve Yorumlar"
-                            >
-                                <i class="fa-solid fa-circle-info"></i> Detay
-                            </a>
                             <button
                                 type="button"
                                 class="btn btn-outline-action btn-preview"
                                 data-note-id="{{ note.id }}"
-                                data-note-title="{{ note.course_code }} - {{ note.title }}"
+                                data-note-title="{{ note.title }}"
                                 data-file-type="{{ note.file_type }}"
                                 data-file-count="{{ note.file_count }}"
                             >

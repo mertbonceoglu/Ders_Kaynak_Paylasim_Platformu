@@ -80,23 +80,28 @@ def client():
 def test_index_page(client):
     response = client.get('/')
     assert response.status_code == 200
-    assert b"BIL101" in response.data
+    assert "İŞLETİM SİSTEMLERİ".encode('utf-8') in response.data
     assert "İşletim Sistemleri Temel Notları".encode('utf-8') in response.data
+    # Ana sayfa kartları sadeleştirilmiş olmalı (ders kodu, kırmızı PDF rozeti, bildir ve detay butonu yok)
+    assert b"BIL101" not in response.data
+    assert b"badge-file-pdf" not in response.data
+    assert b"btn-report" not in response.data
+    assert b"fa-circle-info" not in response.data
 
 
 def test_index_filtering_and_turkish_search(client):
     res1 = client.get('/?class_level=1')
     assert res1.status_code == 200
-    assert b"BIL101" in res1.data
+    assert "İŞLETİM SİSTEMLERİ".encode('utf-8') in res1.data
 
     # Türkçe küçük harf ve ASCII karşılık arama
     res_tr = client.get('/?q=işletim')
     assert res_tr.status_code == 200
-    assert b"BIL101" in res_tr.data
+    assert "İŞLETİM SİSTEMLERİ".encode('utf-8') in res_tr.data
 
     res_ascii = client.get('/?q=isletim')
     assert res_ascii.status_code == 200
-    assert b"BIL101" in res_ascii.data
+    assert "İŞLETİM SİSTEMLERİ".encode('utf-8') in res_ascii.data
 
     res2 = client.get('/?class_level=3')
     assert res2.status_code == 200
@@ -106,9 +111,13 @@ def test_index_filtering_and_turkish_search(client):
 def test_list_view_and_pagination(client):
     res_list = client.get('/?view=list')
     assert res_list.status_code == 200
-    assert b"BIL101" in res_list.data
+    assert "İŞLETİM SİSTEMLERİ".encode('utf-8') in res_list.data
     assert b"note-list-item" in res_list.data
     assert "Liste Görünümü".encode('utf-8') in res_list.data
+    assert b"BIL101" not in res_list.data
+    assert b"badge-file-pdf" not in res_list.data
+    assert b"btn-report" not in res_list.data
+    assert b"fa-circle-info" not in res_list.data
 
     res_cards = client.get('/?view=cards&page=1')
     assert res_cards.status_code == 200
@@ -494,6 +503,7 @@ def test_note_detail_and_comment_flow(client):
     res_detail = client.get('/not/1')
     assert res_detail.status_code == 200
     assert b"BIL101" in res_detail.data
+    assert b"btn-report" in res_detail.data
     assert "Bu Derse Ait Diğer Kaynaklar".encode('utf-8') in res_detail.data
     assert "Şu anda bu derse ait başka bir kaynak bulunmuyor.".encode('utf-8') in res_detail.data
 

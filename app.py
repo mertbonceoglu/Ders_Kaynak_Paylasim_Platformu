@@ -16,7 +16,7 @@ from flask import (
 from PIL import Image
 from pypdf import PdfReader
 import pypdfium2 as pdfium
-from sqlalchemy import or_, desc, func, event
+from sqlalchemy import or_, desc, func, event, text
 from sqlalchemy.engine import Engine
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.security import check_password_hash
@@ -325,6 +325,19 @@ def _process_uploaded_files(uploaded_files) -> tuple[list[dict], int, int, str, 
 # ==========================================
 # SAYFA ROTALARI (PAGE ROUTES)
 # ==========================================
+
+@app.route('/health', methods=['GET', 'HEAD'])
+def health_check():
+    """Cronjob ve sağlık kontrolü için ultra hafif uç nokta."""
+    db_ok = True
+    try:
+        db.session.execute(text('SELECT 1'))
+    except Exception as exc:
+        db_ok = False
+        db.session.rollback()
+        app.logger.warning(f"Health check DB ping uyarısı: {exc}")
+    return jsonify({'status': 'ok', 'db': 'ok' if db_ok else 'degraded'}), 200
+
 
 @app.route('/')
 def index():

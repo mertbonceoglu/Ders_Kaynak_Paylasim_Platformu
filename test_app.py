@@ -681,3 +681,23 @@ def test_admin_dashboard_shows_total_pdf_size(client):
     assert expected_formatted.encode('utf-8') in admin_res.data
     assert "3 PDF dosyası".encode('utf-8') in admin_res.data
     assert b"1 GB" not in admin_res.data
+
+
+def test_health_endpoint(client, monkeypatch):
+    """Cronjob için eklenen /health ucu hafif olmalı ve geçici DB hatasında bile 200 dönmelidir."""
+    res_get = client.get('/health')
+    assert res_get.status_code == 200
+    assert len(res_get.data) < 256
+    assert res_get.get_json() == {'status': 'ok', 'db': 'ok'}
+
+    res_head = client.head('/health')
+    assert res_head.status_code == 200
+    assert res_head.data == b""
+
+    def _fail_execute(*args, **kwargs):
+        raise RuntimeError("transient db error")
+
+    monkeypatch.setattr(db.session, 'execute', _fail_execute)
+    res_degraded = client.get('/health')
+    assert res_degraded.status_code == 200
+    assert res_degraded.get_json() == {'status': 'ok', 'db': 'degraded'}

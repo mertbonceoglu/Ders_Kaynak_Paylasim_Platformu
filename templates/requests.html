@@ -88,6 +88,7 @@
         </div>
 
         <!-- İSTEK KARTLARI -->
+        <div id="requestsResults" class="ajax-filter-region">
         {% if requests_list %}
         <div class="notes-grid">
             {% for req in requests_list %}
@@ -180,6 +181,7 @@
             </button>
         </div>
         {% endif %}
+        </div>
 
     </div>
 </section>
@@ -361,22 +363,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const reqFilterForm = document.getElementById('requestFilterForm');
-    if (reqFilterForm) {
-        const uSel = document.getElementById('reqFilterUniversity');
-        const fSel = document.getElementById('reqFilterFaculty');
-        const dSel = document.getElementById('reqFilterDepartment');
-        uSel?.addEventListener('change', () => {
-            if (fSel) fSel.value = '';
-            if (dSel) dSel.value = '';
-            reqFilterForm.submit();
-        });
-        fSel?.addEventListener('change', () => {
-            if (dSel) dSel.value = '';
-            reqFilterForm.submit();
-        });
-        reqFilterForm.querySelectorAll('select:not(#reqFilterUniversity):not(#reqFilterFaculty)').forEach(sel => {
-            sel.addEventListener('change', () => reqFilterForm.submit());
+    if (typeof initAjaxFilter === 'function') {
+        initAjaxFilter({
+            formId: 'requestFilterForm',
+            swapIds: ['requestsResults'],
         });
     }
 });

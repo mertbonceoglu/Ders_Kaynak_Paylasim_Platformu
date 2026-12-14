@@ -161,6 +161,7 @@
                 </div>
 
                 <!-- Aktif Filtre Etiketleri / Temizle -->
+                <div id="indexActiveFilters">
                 {% if current_search or current_university or current_faculty or current_department or current_course_code or current_class or current_exam or (current_sort and current_sort != 'newest') %}
                 <div class="d-flex align-items-center justify-content-between mt-3 pt-3 border-top flex-wrap gap-2">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -201,14 +202,16 @@
                         </span>
                         {% endif %}
                     </div>
-                    <a href="{{ url_for('index', view=view_mode) }}" class="btn btn-sm btn-link text-decoration-none text-danger fw-bold p-0">
+                    <a href="{{ url_for('index', view=view_mode) }}" class="btn btn-sm btn-link text-decoration-none text-danger fw-bold p-0" data-ajax-reset="1">
                         <i class="fa-solid fa-xmark me-1"></i> Filtreleri Temizle
                     </a>
                 </div>
                 {% endif %}
+                </div>
             </form>
         </div>
 
+        <div id="indexNotesResults" class="ajax-filter-region">
         <!-- NOT KARTLARI BAŞLIĞI & GÖRÜNÜM SEÇİCİ -->
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
             <div>
@@ -227,11 +230,15 @@
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <div class="btn-group" role="group" aria-label="Görünüm Modu">
                     <a href="{{ url_for('index', view='cards', university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}"
-                       class="btn btn-sm btn-outline-action {% if view_mode != 'list' %}active{% endif %}">
+                       class="btn btn-sm btn-outline-action {% if view_mode != 'list' %}active{% endif %}"
+                       data-ajax-nav="1"
+                       data-ajax-view="cards">
                         <i class="fa-solid fa-grip me-1"></i> Kart Görünümü
                     </a>
                     <a href="{{ url_for('index', view='list', university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}"
-                       class="btn btn-sm btn-outline-action {% if view_mode == 'list' %}active{% endif %}">
+                       class="btn btn-sm btn-outline-action {% if view_mode == 'list' %}active{% endif %}"
+                       data-ajax-nav="1"
+                       data-ajax-view="list">
                         <i class="fa-solid fa-list me-1"></i> Liste Görünümü
                     </a>
                 </div>
@@ -426,21 +433,21 @@
             <nav aria-label="Not Sayfaları" class="mt-5">
                 <ul class="pagination justify-content-center flex-wrap gap-1">
                     <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
-                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.prev_num, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_prev else '#' }}">
+                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.prev_num, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_prev else '#' }}" {% if pagination.has_prev %}data-ajax-nav="1" data-ajax-page="1"{% endif %}>
                             <i class="fa-solid fa-chevron-left"></i>
                         </a>
                     </li>
                     {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
                         {% if p %}
                         <li class="page-item {% if p == pagination.page %}active{% endif %}">
-                            <a class="page-link rounded-3" href="{{ url_for('index', page=p, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}">{{ p }}</a>
+                            <a class="page-link rounded-3" href="{{ url_for('index', page=p, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}" data-ajax-nav="1" data-ajax-page="1">{{ p }}</a>
                         </li>
                         {% else %}
                         <li class="page-item disabled"><span class="page-link border-0 bg-transparent">…</span></li>
                         {% endif %}
                     {% endfor %}
                     <li class="page-item {% if not pagination.has_next %}disabled{% endif %}">
-                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.next_num, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_next else '#' }}">
+                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.next_num, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_next else '#' }}" {% if pagination.has_next %}data-ajax-nav="1" data-ajax-page="1"{% endif %}>
                             <i class="fa-solid fa-chevron-right"></i>
                         </a>
                     </li>
@@ -457,7 +464,7 @@
                     Arama kriterlerinize uygun ders notu mevcut değil. Filtreleri temizleyebilir, not isteği açabilir veya elinizdeki notu yükleyerek arkadaşlarınıza yardımcı olabilirsiniz.
                 </p>
                 <div class="d-flex justify-content-center gap-2 mt-3 flex-wrap">
-                    <a href="{{ url_for('index', view=view_mode) }}" class="btn btn-outline-action">
+                    <a href="{{ url_for('index', view=view_mode) }}" class="btn btn-outline-action" data-ajax-reset="1">
                         <i class="fa-solid fa-arrows-rotate me-1"></i> Tüm Notları Göster
                     </a>
                     <a href="{{ url_for('requests_page') }}" class="btn btn-outline-action">
@@ -469,6 +476,7 @@
                 </div>
             </div>
         {% endif %}
+        </div>
 
     </div>
 </section>

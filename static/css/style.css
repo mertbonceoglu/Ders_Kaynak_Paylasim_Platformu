@@ -1867,3 +1867,12 @@ main {
 [data-theme="dark"] .dropdown-divider {
   border-color: var(--neutral-border);
 }
+
+.ajax-filter-region {
+  transition: opacity 0.16s ease;
+}
+
+.ajax-filter-region.is-filtering {
+  opacity: 0.52;
+  pointer-events: none;
+}

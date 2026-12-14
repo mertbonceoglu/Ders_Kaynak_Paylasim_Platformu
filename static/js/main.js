@@ -137,9 +137,6 @@ function showToast(message, type = 'info', durationMs = 4500) {
    OY VERME (FAYDALI / YETERSİZ) - ANA SAYFA & DETAY UYUMLU
    ========================================================================== */
 function initVoteButtons() {
-    const voteButtons = document.querySelectorAll('.btn-vote');
-    if (!voteButtons.length) return;
-
     let votedNotes = {};
     try {
         votedNotes = JSON.parse(localStorage.getItem('suk_voted_notes') || '{}');
@@ -171,67 +168,72 @@ function initVoteButtons() {
         }
     };
 
-    Object.entries(votedNotes).forEach(([noteId, voteType]) => {
-        syncVoteUI(noteId, voteType);
-    });
-
-    voteButtons.forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-            e.preventDefault();
-            const noteId = btn.dataset.noteId;
-            const voteType = btn.dataset.voteType;
-            const previousVote = votedNotes[noteId] || null;
-            const action = previousVote === voteType ? 'remove' : 'set';
-
-            btn.disabled = true;
-
-            try {
-                const response = await fetch(`/api/vote/${noteId}`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'X-CSRF-Token': getCsrfToken()
-                    },
-                    body: JSON.stringify({
-                        vote_type: voteType,
-                        previous_vote: previousVote,
-                        action: action
-                    })
-                });
-
-                const result = await response.json();
-
-                if (response.ok && result.success) {
-                    const nextVote = action === 'remove' ? null : voteType;
-                    if (nextVote) {
-                        votedNotes[noteId] = nextVote;
-                    } else {
-                        delete votedNotes[noteId];
-                    }
-                    try {
-                        localStorage.setItem('suk_voted_notes', JSON.stringify(votedNotes));
-                    } catch (err) {}
-
-                    syncVoteUI(noteId, nextVote, result.upvotes, result.downvotes, result.score);
-                    showToast(
-                        action === 'remove'
-                            ? 'Oyunuz geri alındı.'
-                            : (voteType === 'up'
-                                ? 'Faydalı oyu kaydedildi! Dayanışmaya katkınız için teşekkürler.'
-                                : 'Geri bildiriminiz kaydedildi.'),
-                        'success'
-                    );
-                } else {
-                    showToast(result.message || 'Oy kaydedilemedi.', 'error');
-                }
-            } catch (err) {
-                console.error('Vote error:', err);
-                showToast('Bir bağlantı hatası oluştu.', 'error');
-            } finally {
-                btn.disabled = false;
-            }
+    window.syncStoredVoteUI = () => {
+        Object.entries(votedNotes).forEach(([noteId, voteType]) => {
+            syncVoteUI(noteId, voteType);
         });
+    };
+    window.syncStoredVoteUI();
+
+    document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.btn-vote');
+        if (!btn || btn.disabled) return;
+        e.preventDefault();
+
+        const noteId = btn.dataset.noteId;
+        const voteType = btn.dataset.voteType;
+        if (!noteId || !voteType) return;
+
+        const previousVote = votedNotes[noteId] || null;
+        const action = previousVote === voteType ? 'remove' : 'set';
+        btn.disabled = true;
+
+        try {
+            const response = await fetch(`/api/vote/${noteId}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': getCsrfToken()
+                },
+                body: JSON.stringify({
+                    vote_type: voteType,
+                    previous_vote: previousVote,
+                    action: action
+                })
+            });
+
+            const result = await response.json();
+
+            if (response.ok && result.success) {
+                const nextVote = action === 'remove' ? null : voteType;
+                if (nextVote) {
+                    votedNotes[noteId] = nextVote;
+                } else {
+                    delete votedNotes[noteId];
+                }
+                try {
+                    localStorage.setItem('suk_voted_notes', JSON.stringify(votedNotes));
+                } catch (err) {}
+
+                syncVoteUI(noteId, nextVote, result.upvotes, result.downvotes, result.score);
+                showToast(
+                    action === 'remove'
+                        ? 'Oyunuz geri alındı.'
+                        : (voteType === 'up'
+                            ? 'Faydalı oyu kaydedildi! Dayanışmaya katkınız için teşekkürler.'
+                            : 'Geri bildiriminiz kaydedildi.'),
+                    'success'
+                );
+            } else {
+                showToast(result.message || 'Oy kaydedilemedi.', 'error');
+            }
+        } catch (err) {
+            console.error('Vote error:', err);
+            showToast('Bir bağlantı hatası oluştu.', 'error');
+        } finally {
+            btn.disabled = false;
+        }
     });
 }
 
@@ -239,9 +241,6 @@ function initVoteButtons() {
    NOT İSTEĞİ PANOSU - "BEN DE ARIYORUM" BUTONU
    ========================================================================== */
 function initWantRequestButtons() {
-    const buttons = document.querySelectorAll('.btn-want-request');
-    if (!buttons.length) return;
-
     let wanted = {};
     try {
         wanted = JSON.parse(localStorage.getItem('suk_wanted_requests') || '{}');
@@ -249,51 +248,58 @@ function initWantRequestButtons() {
         wanted = {};
     }
 
-    buttons.forEach(btn => {
-        const reqId = btn.dataset.requestId;
-        if (wanted[reqId]) {
-            btn.classList.add('active');
-        }
-
-        btn.addEventListener('click', async () => {
-            const isAlready = Boolean(wanted[reqId]);
-            const action = isAlready ? 'remove' : 'add';
-            btn.disabled = true;
-
-            try {
-                const resp = await fetch(`/api/requests/${reqId}/want`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'X-CSRF-Token': getCsrfToken()
-                    },
-                    body: JSON.stringify({ action })
-                });
-                const data = await resp.json();
-                if (resp.ok && data.success) {
-                    const countBadge = btn.querySelector('.want-count');
-                    if (countBadge) countBadge.textContent = data.want_count;
-                    if (isAlready) {
-                        delete wanted[reqId];
-                        btn.classList.remove('active');
-                    } else {
-                        wanted[reqId] = true;
-                        btn.classList.add('active');
-                    }
-                    try {
-                        localStorage.setItem('suk_wanted_requests', JSON.stringify(wanted));
-                    } catch (e) {}
-                    showToast(isAlready ? 'İstek desteğiniz geri çekildi.' : 'İsteğe destek eklendi!', 'success');
-                } else {
-                    showToast(data.message || 'İşlem başarısız.', 'error');
-                }
-            } catch (err) {
-                showToast('Bağlantı hatası oluştu.', 'error');
-            } finally {
-                btn.disabled = false;
-            }
+    window.syncStoredWantUI = () => {
+        document.querySelectorAll('.btn-want-request').forEach(btn => {
+            const reqId = btn.dataset.requestId;
+            btn.classList.toggle('active', Boolean(wanted[reqId]));
         });
+    };
+    window.syncStoredWantUI();
+
+    document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.btn-want-request');
+        if (!btn || btn.disabled) return;
+
+        const reqId = btn.dataset.requestId;
+        if (!reqId) return;
+
+        const isAlready = Boolean(wanted[reqId]);
+        const action = isAlready ? 'remove' : 'add';
+        btn.disabled = true;
+
+        try {
+            const resp = await fetch(`/api/requests/${reqId}/want`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': getCsrfToken()
+                },
+                body: JSON.stringify({ action })
+            });
+            const data = await resp.json();
+            if (resp.ok && data.success) {
+                const countBadge = btn.querySelector('.want-count');
+                if (countBadge) countBadge.textContent = data.want_count;
+                if (isAlready) {
+                    delete wanted[reqId];
+                    btn.classList.remove('active');
+                } else {
+                    wanted[reqId] = true;
+                    btn.classList.add('active');
+                }
+                try {
+                    localStorage.setItem('suk_wanted_requests', JSON.stringify(wanted));
+                } catch (err) {}
+                showToast(isAlready ? 'İstek desteğiniz geri çekildi.' : 'İsteğe destek eklendi!', 'success');
+            } else {
+                showToast(data.message || 'İşlem başarısız.', 'error');
+            }
+        } catch (err) {
+            showToast('Bağlantı hatası oluştu.', 'error');
+        } finally {
+            btn.disabled = false;
+        }
     });
 }
 
@@ -664,7 +670,6 @@ async function renderPdfIntoContainer(containerEl, pdfUrl, bundleFiles = null) {
 }
 
 function initPreviewModal() {
-    const previewButtons = document.querySelectorAll('.btn-preview');
     const modalEl = document.getElementById('previewModal');
     const titleTextEl = document.getElementById('previewModalTitleText');
     const detailLink = document.getElementById('previewModalDetailBtn');
@@ -679,53 +684,57 @@ function initPreviewModal() {
 
     const bsModal = new bootstrap.Modal(modalEl);
 
-    previewButtons.forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const noteId = btn.dataset.noteId;
-            const title = btn.dataset.noteTitle || 'Belge Önizleme';
-            const previewUrl = `/preview/${noteId}`;
-            const downloadUrl = `/download/${noteId}`;
-            const detailUrl = `/not/${noteId}`;
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-preview');
+        if (!btn) return;
 
-            if (titleTextEl) titleTextEl.textContent = title;
-            if (downloadDirectLink) downloadDirectLink.href = downloadUrl;
-            if (detailLink) detailLink.href = detailUrl;
+        e.preventDefault();
+        const noteId = btn.dataset.noteId;
+        if (!noteId) return;
 
-            // Admin hızlı onay/düzenle/sil çubuğu
-            if (adminFooter) {
-                const isAdminMode = btn.dataset.adminMode === '1';
-                const isApproved = btn.dataset.isApproved === '1';
-                if (isAdminMode) {
-                    adminFooter.classList.remove('d-none');
-                    adminFooter.classList.add('d-flex');
-                    if (approveForm) {
-                        approveForm.action = `/admin/notes/${noteId}/approve`;
-                        approveForm.classList.toggle('d-none', isApproved);
-                    }
-                    if (deleteForm) {
-                        deleteForm.action = `/admin/notes/${noteId}/delete`;
-                    }
-                    if (adminEditBtn) {
-                        const payloadStr = btn.dataset.notePayload || '';
-                        adminEditBtn.classList.toggle('d-none', !payloadStr);
-                        adminEditBtn.onclick = () => {
-                            if (payloadStr) {
-                                const parsed = JSON.parse(payloadStr);
-                                const onHidden = () => {
-                                    modalEl.removeEventListener('hidden.bs.modal', onHidden);
-                                    openAdminEditModal(parsed);
-                                };
-                                modalEl.addEventListener('hidden.bs.modal', onHidden);
-                                bsModal.hide();
-                            }
-                        };
-                    }
-                } else {
-                    adminFooter.classList.add('d-none');
-                    adminFooter.classList.remove('d-flex');
+        const title = btn.dataset.noteTitle || 'Belge Önizleme';
+        const previewUrl = `/preview/${noteId}`;
+        const downloadUrl = `/download/${noteId}`;
+        const detailUrl = `/not/${noteId}`;
+
+        if (titleTextEl) titleTextEl.textContent = title;
+        if (downloadDirectLink) downloadDirectLink.href = downloadUrl;
+        if (detailLink) detailLink.href = detailUrl;
+
+        // Admin hızlı onay/düzenle/sil çubuğu
+        if (adminFooter) {
+            const isAdminMode = btn.dataset.adminMode === '1';
+            const isApproved = btn.dataset.isApproved === '1';
+            if (isAdminMode) {
+                adminFooter.classList.remove('d-none');
+                adminFooter.classList.add('d-flex');
+                if (approveForm) {
+                    approveForm.action = `/admin/notes/${noteId}/approve`;
+                    approveForm.classList.toggle('d-none', isApproved);
                 }
+                if (deleteForm) {
+                    deleteForm.action = `/admin/notes/${noteId}/delete`;
+                }
+                if (adminEditBtn) {
+                    const payloadStr = btn.dataset.notePayload || '';
+                    adminEditBtn.classList.toggle('d-none', !payloadStr);
+                    adminEditBtn.onclick = () => {
+                        if (payloadStr) {
+                            const parsed = JSON.parse(payloadStr);
+                            const onHidden = () => {
+                                modalEl.removeEventListener('hidden.bs.modal', onHidden);
+                                openAdminEditModal(parsed);
+                            };
+                            modalEl.addEventListener('hidden.bs.modal', onHidden);
+                            bsModal.hide();
+                        }
+                    };
+                }
+            } else {
+                adminFooter.classList.add('d-none');
+                adminFooter.classList.remove('d-flex');
             }
+        }
 
         const openPreviewReader = async () => {
             let bundleFiles = null;
@@ -762,7 +771,6 @@ function initPreviewModal() {
             };
             modalEl.addEventListener('shown.bs.modal', onShown);
         }
-        });
     });
 
     modalEl.addEventListener('hidden.bs.modal', () => {
@@ -1227,6 +1235,7 @@ function initAcademicCascade(cfg) {
         cfg.initialFaculty || '',
         cfg.initialDepartment || ''
     );
+    uniSelect._cascadeReset = () => populateUniversities('', '', '');
 }
 
 /* ==========================================================================
@@ -1522,35 +1531,165 @@ function initUploadDropzone() {
 }
 
 /* ==========================================================================
-   FİLTRE DEĞİŞİKLİĞİNDE OTOMATİK FORM GÖNDERİMİ
+   SAYFA YENİLEMESİZ (AJAX) CANLI FİLTRELEME MOTORU
    ========================================================================== */
+function initAjaxFilter(cfg) {
+    const form = document.getElementById(cfg.formId);
+    if (!form) return;
+
+    const swapIds = Array.isArray(cfg.swapIds) ? cfg.swapIds : [];
+    let abortCtrl = null;
+    let debounceTimer = null;
+
+    const buildFormUrl = () => {
+        const actionUrl = new URL(form.getAttribute('action') || window.location.pathname, window.location.origin);
+        const params = new URLSearchParams();
+        const fd = new FormData(form);
+        for (const [key, val] of fd.entries()) {
+            const strVal = String(val || '').trim();
+            if (strVal !== '') {
+                params.set(key, strVal);
+            }
+        }
+        const qs = params.toString();
+        return actionUrl.pathname + (qs ? `?${qs}` : '');
+    };
+
+    const setLoadingState = (active) => {
+        swapIds.forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.classList.toggle('is-filtering', active);
+        });
+    };
+
+    const fetchAndSwap = async (targetUrl, options = {}) => {
+        if (abortCtrl) abortCtrl.abort();
+        abortCtrl = new AbortController();
+        const signal = abortCtrl.signal;
+
+        let activeTabTarget = null;
+        if (cfg.preserveTabContainerId) {
+            const activeBtn = document.querySelector(`#${cfg.preserveTabContainerId} .nav-link.active`);
+            activeTabTarget = activeBtn ? activeBtn.getAttribute('data-bs-target') : null;
+        }
+
+        setLoadingState(true);
+
+        try {
+            const resp = await fetch(targetUrl, {
+                signal,
+                credentials: 'same-origin',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const html = await resp.text();
+            if (signal.aborted) return;
+
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            swapIds.forEach(id => {
+                const currentEl = document.getElementById(id);
+                const nextEl = doc.getElementById(id);
+                if (currentEl && nextEl) {
+                    currentEl.innerHTML = nextEl.innerHTML;
+                }
+            });
+
+            window.history.replaceState({}, '', targetUrl);
+            window.syncStoredVoteUI?.();
+            window.syncStoredWantUI?.();
+
+            if (activeTabTarget && typeof bootstrap !== 'undefined') {
+                const tabTrigger = document.querySelector(`#${cfg.preserveTabContainerId} button[data-bs-target="${activeTabTarget}"]`);
+                if (tabTrigger) {
+                    bootstrap.Tab.getOrCreateInstance(tabTrigger).show();
+                }
+            }
+
+            if (options.scrollToTop && cfg.scrollTargetId) {
+                document.getElementById(cfg.scrollTargetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        } catch (err) {
+            if (err.name !== 'AbortError') {
+                window.location.href = targetUrl;
+            }
+        } finally {
+            if (!signal.aborted) {
+                setLoadingState(false);
+            }
+        }
+    };
+
+    const scheduleFetch = (delayMs = 20) => {
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+            fetchAndSwap(buildFormUrl());
+        }, delayMs);
+    };
+
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (debounceTimer) clearTimeout(debounceTimer);
+        fetchAndSwap(buildFormUrl());
+    });
+
+    form.querySelectorAll('select').forEach(select => {
+        select.addEventListener('change', () => scheduleFetch(20));
+    });
+
+    const searchInput = form.querySelector('input[name="q"]');
+    if (searchInput) {
+        searchInput.addEventListener('input', () => scheduleFetch(300));
+    }
+
+    document.addEventListener('click', (e) => {
+        const resetLink = e.target.closest('[data-ajax-reset="1"]');
+        if (resetLink) {
+            e.preventDefault();
+            if (debounceTimer) clearTimeout(debounceTimer);
+            const uniSel = form.querySelector('select[name="university"]');
+            if (uniSel && typeof uniSel._cascadeReset === 'function') {
+                uniSel._cascadeReset();
+            }
+            form.querySelectorAll('select').forEach(sel => {
+                if (sel.name === 'university' || sel.name === 'faculty' || sel.name === 'department') return;
+                if (sel.name === 'sort') {
+                    sel.value = sel.querySelector('option[value="newest"]') ? 'newest' : (sel.options[0]?.value || '');
+                } else if (sel.name === 'status') {
+                    sel.value = 'open';
+                } else {
+                    sel.value = '';
+                }
+            });
+            const qInput = form.querySelector('input[name="q"]');
+            if (qInput) qInput.value = '';
+            const courseCodeHidden = form.querySelector('input[name="course_code"]');
+            if (courseCodeHidden) courseCodeHidden.remove();
+
+            fetchAndSwap(resetLink.getAttribute('href') || buildFormUrl());
+            return;
+        }
+
+        const navLink = e.target.closest('[data-ajax-nav="1"]');
+        if (navLink) {
+            const href = navLink.getAttribute('href');
+            if (!href || href === '#') return;
+            e.preventDefault();
+            if (debounceTimer) clearTimeout(debounceTimer);
+            const newView = navLink.dataset.ajaxView;
+            if (newView) {
+                const viewHidden = form.querySelector('input[name="view"]');
+                if (viewHidden) viewHidden.value = newView;
+            }
+            fetchAndSwap(href, { scrollToTop: navLink.dataset.ajaxPage === '1' });
+        }
+    });
+}
+
 function initFilterLiveSync() {
-    const filterForm = document.getElementById('filterForm');
-    if (!filterForm) return;
-
-    const uniSelect = document.getElementById('filterUniversitySelect');
-    const facSelect = document.getElementById('filterFacultySelect');
-    const deptSelect = document.getElementById('filterDepartmentSelect');
-
-    if (uniSelect) {
-        uniSelect.addEventListener('change', () => {
-            if (facSelect) facSelect.value = '';
-            if (deptSelect) deptSelect.value = '';
-            filterForm.submit();
-        });
-    }
-
-    if (facSelect) {
-        facSelect.addEventListener('change', () => {
-            if (deptSelect) deptSelect.value = '';
-            filterForm.submit();
-        });
-    }
-
-    filterForm.querySelectorAll('select:not(#filterUniversitySelect):not(#filterFacultySelect)').forEach(select => {
-        select.addEventListener('change', () => {
-            filterForm.submit();
-        });
+    initAjaxFilter({
+        formId: 'filterForm',
+        swapIds: ['indexActiveFilters', 'indexNotesResults'],
+        scrollTargetId: 'exploreNotes',
     });
 }
 

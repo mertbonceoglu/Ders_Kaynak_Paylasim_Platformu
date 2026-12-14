@@ -44,16 +44,19 @@
                         <button type="submit" class="btn btn-primary-action flex-grow-1">
                             <i class="fa-solid fa-filter me-1"></i> Filtrele
                         </button>
+                        <span id="lbClearWrap" class="d-inline-flex">
                         {% if current_university or current_faculty %}
-                        <a href="{{ url_for('leaderboard_page') }}" class="btn btn-outline-action" title="Filtreleri Temizle">
+                        <a href="{{ url_for('leaderboard_page') }}" class="btn btn-outline-action" title="Filtreleri Temizle" data-ajax-reset="1">
                             <i class="fa-solid fa-xmark"></i>
                         </a>
                         {% endif %}
+                        </span>
                     </div>
                 </div>
             </form>
         </div>
 
+        <div id="leaderboardResults" class="ajax-filter-region">
         <!-- LİDERLİK SEKMELERİ -->
         <ul class="nav nav-pills mb-4 gap-2" id="leaderboardTabs" role="tablist">
             <li class="nav-item" role="presentation">
@@ -213,6 +216,7 @@
                 {% endif %}
             </div>
         </div>
+        </div>
     </div>
 </section>
 {% endblock %}
@@ -234,15 +238,12 @@ document.addEventListener('DOMContentLoaded', () => {
             initialFaculty: {{ current_faculty | tojson | safe }},
         });
     }
-    const lbForm = document.getElementById('leaderboardFilterForm');
-    const lbUni = document.getElementById('lbUniversity');
-    const lbFac = document.getElementById('lbFaculty');
-    if (lbForm && lbUni && lbFac) {
-        lbUni.addEventListener('change', () => {
-            lbFac.value = '';
-            lbForm.submit();
+    if (typeof initAjaxFilter === 'function') {
+        initAjaxFilter({
+            formId: 'leaderboardFilterForm',
+            swapIds: ['leaderboardResults', 'lbClearWrap'],
+            preserveTabContainerId: 'leaderboardTabs',
         });
-        lbFac.addEventListener('change', () => lbForm.submit());
     }
 });
 </script>

@@ -1,10 +1,12 @@
 # Selçuk Üniversitesi Teknoloji Fakültesi Bologna Lisans Müfredatı
-# Bilgisayar, Elektrik-Elektronik ve Makine Mühendisliği Bölüm Dersleri
+# Bilgisayar, Elektrik-Elektronik, Makine, Mekatronik ve Metalurji-Malzeme Mühendisliği Bölüm Dersleri
 
 DEPARTMENTS = {
     "ceng": "Bilgisayar Mühendisliği",
     "ee": "Elektrik-Elektronik Mühendisliği",
-    "me": "Makine Mühendisliği"
+    "me": "Makine Mühendisliği",
+    "mct": "Mekatronik Mühendisliği",
+    "mm": "Metalurji ve Malzeme Mühendisliği",
 }
 
 FACULTY_COURSES = {
@@ -3211,6 +3213,96 @@ FACULTY_COURSES = {
                 "akts": "5",
                 "type": "Normal Ders (Zorunlu)"
             }
+        ]
+    },
+    "mct": {
+        "department_name": "Mekatronik Mühendisliği",
+        "courses": [
+            {"code": "3305101", "name": "TÜRK DİLİ-I", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305102", "name": "ATATÜRK İLKELERİ VE İNKILAP TARİHİ-I", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305103", "name": "YABANCI DİL-I", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305104", "name": "MATEMATİK-I", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305105", "name": "FİZİK-I", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305106", "name": "KİMYA", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305107", "name": "BİLGİSAYAR DESTEKLİ ÇİZİM", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305108", "name": "MEKATRONİK MÜHENDİSLİĞİNE GİRİŞ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 1, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305201", "name": "TÜRK DİLİ-II", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305202", "name": "ATATÜRK İLKELERİ VE İNKILAP TARİHİ-II", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305203", "name": "YABANCI DİL-II", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305204", "name": "MATEMATİK-II", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305205", "name": "FİZİK-II", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305206", "name": "LİNEER CEBİR", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305207", "name": "ALGORİTMA VE PROGRAMLAMA", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305208", "name": "MALZEME BİLİMİ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 1, "semester": 2, "akts": "3", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305301", "name": "DİFERANSİYEL DENKLEMLER", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 3, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305302", "name": "STATİK", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 3, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305303", "name": "ELEKTRİK DEVRELERİ-I", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 3, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305304", "name": "SAYISAL TASARIM", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 3, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305305", "name": "NESNE YÖNELİMLİ PROGRAMLAMA", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 3, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305401", "name": "DİNAMİK", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 4, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305402", "name": "MUKAVEMET", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 4, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305403", "name": "ELEKTRONİK", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 4, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305404", "name": "SAYISAL ÇÖZÜMLEME", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 4, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305405", "name": "İMALAT USULLERİ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 2, "semester": 4, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305501", "name": "SİSTEM DİNAMİĞİ VE MODELLEME", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 5, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305502", "name": "MİKROİŞLEMCİLER VE MİKRODENETLEYİCİLER", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 5, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305503", "name": "ELEKTROMEKANİK ENERJİ DÖNÜŞÜMÜ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 5, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305504", "name": "MAKİNE ELEMANLARI", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 5, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305505", "name": "SENSÖRLER VE DÖNÜŞTÜRÜCÜLER", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 5, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305601", "name": "OTOMATİK KONTROL SİSTEMLERİ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 6, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305602", "name": "GÜÇ ELEKTRONİĞİ VE MOTOR SÜRÜCÜLERİ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 6, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305603", "name": "HİDROLİK VE PNÖMATİK SİSTEMLER", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 6, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305604", "name": "PLC VE ENDÜSTRİYEL OTOMASYON", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 3, "semester": 6, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305701", "name": "ROBOTİK VE KINEMATİK", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 4, "semester": 7, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305702", "name": "MEKATRONİK SİSTEM TASARIMI", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 4, "semester": 7, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3305703", "name": "GÖMÜLÜ SİSTEMLER VE GERÇEK ZAMANLI YAZILIM", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 4, "semester": 7, "akts": "5", "type": "Seçmeli Ders"},
+            {"code": "3305704", "name": "GÖRÜNTÜ İŞLEME VE YAPAY GÖRME", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 4, "semester": 7, "akts": "5", "type": "Seçmeli Ders"},
+            {"code": "3305801", "name": "DİJİTAL KONTROL SİSTEMLERİ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 4, "semester": 8, "akts": "5", "type": "Seçmeli Ders"},
+            {"code": "3305802", "name": "OTONOM SİSTEMLER VE YAPAY ZEKA", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 4, "semester": 8, "akts": "5", "type": "Seçmeli Ders"},
+            {"code": "3305803", "name": "LİSANS BİTİRME PROJESİ", "department_key": "mct", "department_name": "Mekatronik Mühendisliği", "class_level": 4, "semester": 8, "akts": "6", "type": "Normal Ders (Zorunlu)"}
+        ]
+    },
+    "mm": {
+        "department_name": "Metalurji ve Malzeme Mühendisliği",
+        "courses": [
+            {"code": "3304101", "name": "TÜRK DİLİ-I", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304102", "name": "ATATÜRK İLKELERİ VE İNKILAP TARİHİ-I", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304103", "name": "İNGİLİZCE-I", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304104", "name": "MATEMATİK-I", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304105", "name": "FİZİK-I", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304106", "name": "GENEL KİMYA-I", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304107", "name": "BİLGİSAYAR DESTEKLİ TEKNİK RESİM", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304108", "name": "METALURJİ VE MALZEME MÜHENDİSLİĞİNE GİRİŞ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 1, "akts": "3", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304201", "name": "TÜRK DİLİ-II", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 2, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304202", "name": "ATATÜRK İLKELERİ VE İNKILAP TARİHİ-II", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 2, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304203", "name": "İNGİLİZCE-II", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 2, "akts": "2", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304204", "name": "MATEMATİK-II", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 2, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304205", "name": "FİZİK-II", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 2, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304206", "name": "GENEL KİMYA-II", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 2, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304207", "name": "BİLGİSAYAR PROGRAMLAMA", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 1, "semester": 2, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304301", "name": "MALZEME BİLİMİ-I", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 3, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304302", "name": "STATİK VE MUKAVEMET", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 3, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304303", "name": "METALURJİK TERMODİNAMİK", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 3, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304304", "name": "DİFERANSİYEL DENKLEMLER", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 3, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304401", "name": "MALZEME BİLİMİ-II", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 4, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304402", "name": "FİZİKSEL METALURJİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 4, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304403", "name": "AKIŞKANLAR MEKANİĞİ VE ISI İLETİMİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 4, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304404", "name": "MALZEME KARAKTERİZASYONU", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 2, "semester": 4, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304501", "name": "FAZ DİYAGRAMLARI VE DÖNÜŞÜMLERİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 5, "akts": "6", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304502", "name": "MEKANİK METALURJİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 5, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304503", "name": "DEMİR-ÇELİK ÜRETİM METALURJİSİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 5, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304504", "name": "SERAMİK MALZEMELER", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 5, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304601", "name": "ISIL İŞLEMLER", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 6, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304602", "name": "DÖKÜM TEKNOLOJİSİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 6, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304603", "name": "POLİMER MALZEMELER", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 6, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304604", "name": "KAYNAK VE BİRLEŞTİRME TEKNOLOJİSİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 3, "semester": 6, "akts": "4", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304701", "name": "KOMPOZİT MALZEMELER", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 4, "semester": 7, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304702", "name": "KOROZYON VE YÜZEY İŞLEMLERİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 4, "semester": 7, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304703", "name": "TOZ METALURJİSİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 4, "semester": 7, "akts": "5", "type": "Seçmeli Ders"},
+            {"code": "3304704", "name": "TAHRİBATSIZ MUAYENE YÖNTEMLERİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 4, "semester": 7, "akts": "5", "type": "Seçmeli Ders"},
+            {"code": "3304801", "name": "NANOMALZEMELER VE NANOTEKNOLOJİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 4, "semester": 8, "akts": "5", "type": "Seçmeli Ders"},
+            {"code": "3304802", "name": "MALZEME SEÇİMİ VE TASARIM", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 4, "semester": 8, "akts": "5", "type": "Normal Ders (Zorunlu)"},
+            {"code": "3304803", "name": "LİSANS BİTİRME PROJESİ", "department_key": "mm", "department_name": "Metalurji ve Malzeme Mühendisliği", "class_level": 4, "semester": 8, "akts": "6", "type": "Normal Ders (Zorunlu)"}
         ]
     }
 }

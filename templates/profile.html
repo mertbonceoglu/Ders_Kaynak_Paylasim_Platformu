@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+
+{% block title %}{{ user.full_name }} • Profilim{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+        <div class="row g-4">
+            <!-- SOL SÜTUN: ÖĞRENCİ KARTI VE İNDİRME YETKİSİ -->
+            <div class="col-lg-5">
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
+                    <div class="d-flex align-items-center gap-3 mb-3 pb-3 border-bottom">
+                        <div class="rounded-circle bg-teal text-white d-flex align-items-center justify-content-center fw-bold fs-3 flex-shrink-0" style="width: 60px; height: 60px;">
+                            {{ user.first_name[:1]|upper }}{{ user.last_name[:1]|upper }}
+                        </div>
+                        <div class="min-w-0">
+                            <h1 class="h4 fw-bold text-dark mb-0 text-truncate">{{ user.full_name }}</h1>
+                            <div class="small text-muted font-monospace">@{{ user.username }}</div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex flex-column gap-2 small mb-4">
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="text-muted"><i class="fa-solid fa-cake-candles me-1 text-teal"></i> Doğum Tarihi</span>
+                            <span class="fw-semibold text-dark">{{ user.formatted_birth_date }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="text-muted"><i class="fa-solid fa-university me-1 text-teal"></i> Üniversite</span>
+                            <span class="fw-semibold text-dark text-end">{{ user.university }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="text-muted"><i class="fa-solid fa-landmark me-1 text-teal"></i> Fakülte</span>
+                            <span class="fw-semibold text-dark text-end">{{ user.faculty }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="text-muted"><i class="fa-solid fa-building-columns me-1 text-teal"></i> Bölüm</span>
+                            <span class="fw-semibold text-dark text-end">{{ user.department }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between gap-2">
+                            <span class="text-muted"><i class="fa-solid fa-graduation-cap me-1 text-teal"></i> Sınıf</span>
+                            <span class="fw-semibold text-dark">{{ user.class_level_label }}</span>
+                        </div>
+                    </div>
+
+                    {% if can_download %}
+                    <div class="p-3 rounded-3 bg-success bg-opacity-10 border border-success-subtle mb-3">
+                        <div class="d-flex align-items-start gap-2">
+                            <i class="fa-solid fa-coins text-success fs-5 mt-1"></i>
+                            <div>
+                                <div class="fw-bold text-success">Mevcut İndirme Hakkı: {{ user.download_credits }} Hak</div>
+                                <div class="small text-muted">
+                                    Her yeni not indirmede 1 hak kullanılır; daha önce açtığınız ve kendi paylaştığınız notlar ücretsizdir. Onaylı her notunuz +5 hak, ilk 5 değerlendirmeniz 1'er hak kazandırır ({{ user.review_credit_count or 0 }}/5).
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="p-3 rounded-3 bg-warning bg-opacity-10 border border-warning mb-3">
+                        <div class="d-flex align-items-start gap-2">
+                            <i class="fa-solid fa-lock text-warning fs-5 mt-1"></i>
+                            <div>
+                                <div class="fw-bold text-dark">İndirme Hakkınız: 0 (Kilitli)</div>
+                                <div class="small text-muted mb-2">
+                                    İlk notunuzu yüklediğinizde anında geçici <strong>+5 indirme hakkı</strong> açılır! Ayrıca ilk 5 farklı not değerlendirmenizde de +1'er hak kazanırsınız ({{ user.review_credit_count or 0 }}/5).
+                                </div>
+                                <a href="{{ url_for('upload_page') }}" class="btn btn-sm btn-primary-action">
+                                    <i class="fa-solid fa-cloud-arrow-up me-1"></i> Not Paylaş (+5 Hak)
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- KATKI PUANI VE ROZETLER -->
+                    <div class="p-3 rounded-3 bg-light border">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <span class="small fw-bold text-dark"><i class="fa-solid fa-trophy text-warning me-1"></i> Katkı Puanım</span>
+                            <span class="badge bg-teal font-monospace">{{ gamification.contribution_score }} Puan</span>
+                        </div>
+                        {% if gamification.badges %}
+                        <div class="d-flex flex-wrap gap-1">
+                            {% for b in gamification.badges %}
+                            <span class="user-badge-pill badge-{{ b.color }}" title="{{ b.desc }}">
+                                <i class="fa-solid {{ b.icon }} me-1"></i>{{ b.name }}
+                            </span>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="small text-muted">İlk ders notunuzu paylaşarak veya değerlendirme yaparak ilk rozetinizi kazanın!</div>
+                        {% endif %}
+                    </div>
+                </div>
+
+                <!-- BİLGİLERİMİ GÜNCELLE -->
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                    <h2 class="h5 fw-bold text-dark mb-3">
+                        <i class="fa-solid fa-user-pen text-teal me-1"></i> Bilgilerimi Güncelle
+                    </h2>
+                    <form method="POST" action="{{ url_for('profile') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label for="profFirstName" class="form-label small fw-bold">Ad</label>
+                                <input type="text" class="form-control form-control-sm" id="profFirstName" name="first_name" value="{{ user.first_name }}" required>
+                            </div>
+                            <div class="col-6">
+                                <label for="profLastName" class="form-label small fw-bold">Soyad</label>
+                                <input type="text" class="form-control form-control-sm" id="profLastName" name="last_name" value="{{ user.last_name }}" required>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label for="profBirthDate" class="form-label small fw-bold">Doğum Tarihi</label>
+                            <input type="date" class="form-control form-control-sm" id="profBirthDate" name="birth_date" value="{{ user.birth_date.strftime('%Y-%m-%d') }}" required>
+                        </div>
+                        <div class="mb-2">
+                            <label for="profUniversity" class="form-label small fw-bold">Üniversite</label>
+                            <select class="form-select form-select-sm" id="profUniversity" name="university" required></select>
+                        </div>
+                        <div class="mb-2">
+                            <label for="profFaculty" class="form-label small fw-bold">Fakülte</label>
+                            <select class="form-select form-select-sm" id="profFaculty" name="faculty" required></select>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-8">
+                                <label for="profDepartment" class="form-label small fw-bold">Bölüm</label>
+                                <select class="form-select form-select-sm" id="profDepartment" name="department" required></select>
+                            </div>
+                            <div class="col-4">
+                                <label for="profClassLevel" class="form-label small fw-bold">Sınıf</label>
+                                <select class="form-select form-select-sm" id="profClassLevel" name="class_level" required>
+                                    <option value="0" {% if user.class_level == 0 %}selected{% endif %}>Hazırlık</option>
+                                    <option value="1" {% if user.class_level == 1 %}selected{% endif %}>1. Sınıf</option>
+                                    <option value="2" {% if user.class_level == 2 %}selected{% endif %}>2. Sınıf</option>
+                                    <option value="3" {% if user.class_level == 3 %}selected{% endif %}>3. Sınıf</option>
+                                    <option value="4" {% if user.class_level == 4 %}selected{% endif %}>4. Sınıf</option>
+                                    <option value="5" {% if user.class_level == 5 %}selected{% endif %}>5. Sınıf</option>
+                                    <option value="6" {% if user.class_level == 6 %}selected{% endif %}>6. Sınıf</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn btn-sm btn-outline-action w-100 py-2 fw-semibold">
+                            <i class="fa-solid fa-floppy-disk me-1"></i> Değişiklikleri Kaydet
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <!-- SAĞ SÜTUN: PAYLAŞTIĞIM NOTLAR, KAYDEDİLENLER VE KREDİ GEÇMİŞİ -->
+            <div class="col-lg-7 d-flex flex-column gap-4">
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+                        <h2 class="h5 fw-bold text-dark mb-0">
+                            <i class="fa-solid fa-folder-open text-teal me-1"></i> Paylaştığım Ders Notları ({{ my_notes|length }})
+                        </h2>
+                        <a href="{{ url_for('upload_page') }}" class="btn btn-sm btn-primary-action">
+                            <i class="fa-solid fa-plus me-1"></i> Yeni Not Paylaş
+                        </a>
+                    </div>
+
+                    {% if my_notes %}
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small">
+                                <tr>
+                                    <th>Ders & Fakülte</th>
+                                    <th>Not Başlığı</th>
+                                    <th>Durum</th>
+                                    <th class="text-end">İşlem</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for note in my_notes %}
+                                <tr>
+                                    <td>
+                                        <div class="fw-bold small text-dark">{{ note.course_code }} - {{ note.course_name }}</div>
+                                        <div class="text-muted" style="font-size: 0.75rem;">{{ note.university }} • {{ note.faculty }} • {{ note.department }}</div>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold small text-dark">{{ note.title }}</div>
+                                        <div class="text-muted" style="font-size: 0.75rem;">{{ note.class_level }}. Sınıf • {{ note.exam_type }} • {{ note.formatted_date }}</div>
+                                    </td>
+                                    <td>
+                                        {% if note.is_approved %}
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle">Yayında</span>
+                                        {% else %}
+                                        <span class="badge bg-warning-subtle text-warning border border-warning-subtle">Onay Bekliyor</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-end">
+                                        {% if note.is_approved %}
+                                        <a href="{{ url_for('note_detail', id=note.id) }}" class="btn btn-sm btn-outline-action py-1 px-2">
+                                            <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                        </a>
+                                        {% else %}
+                                        <span class="small text-muted">-</span>
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4 text-muted">
+                        <i class="fa-regular fa-folder-open fs-1 mb-2 opacity-75"></i>
+                        <p class="small mb-3">Henüz hesabınızdan bir ders notu paylaşmadınız. İlk notunuzu yükleyerek +5 indirme hakkı kazanabilirsiniz.</p>
+                        <a href="{{ url_for('upload_page') }}" class="btn btn-primary-action">
+                            <i class="fa-solid fa-cloud-arrow-up me-1"></i> İlk Notumu Yükle
+                        </a>
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- KAYDEDİLEN NOTLARIM (FAVORİLER) -->
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white" id="saved-notes">
+                    <div class="d-flex align-items-center justify-content-between mb-3 pb-2 border-bottom">
+                        <h2 class="h5 fw-bold text-dark mb-0">
+                            <i class="fa-solid fa-bookmark text-warning me-1"></i> Kaydedilen Notlarım ({{ saved_notes|length }})
+                        </h2>
+                    </div>
+                    {% if saved_notes %}
+                    <div class="d-flex flex-column gap-2">
+                        {% for sn in saved_notes %}
+                        <div class="p-3 rounded-3 border bg-light d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                            <div class="min-w-0">
+                                <div class="fw-bold small text-dark text-truncate">{{ sn.course_code }} • {{ sn.title }}</div>
+                                <div class="text-muted" style="font-size: 0.75rem;">{{ sn.university }} • {{ sn.faculty }} • {{ sn.department }}</div>
+                            </div>
+                            <a href="{{ url_for('note_detail', id=sn.id) }}" class="btn btn-sm btn-outline-action flex-shrink-0">
+                                <i class="fa-solid fa-eye me-1"></i> Aç
+                            </a>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="small text-muted mb-0">Henüz favorilerinize eklediğiniz bir not yok. Not detay sayfasındaki "Notu Kaydet" butonuyla hızlı erişim listesi oluşturabilirsiniz.</p>
+                    {% endif %}
+                </div>
+
+                <!-- KREDİ HAREKET GEÇMİŞİ -->
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                    <h2 class="h5 fw-bold text-dark mb-3 pb-2 border-bottom">
+                        <i class="fa-solid fa-clock-rotate-left text-teal me-1"></i> İndirme Hakkı (Kredi) Geçmişi
+                    </h2>
+                    {% if credit_txs %}
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0 small">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>İşlem</th>
+                                    <th class="text-center">Değişim</th>
+                                    <th class="text-end">Tarih</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for tx in credit_txs %}
+                                <tr>
+                                    <td>{{ tx.reason }}</td>
+                                    <td class="text-center fw-bold font-monospace {% if tx.delta > 0 %}text-success{% else %}text-danger{% endif %}">
+                                        {% if tx.delta > 0 %}+{% endif %}{{ tx.delta }}
+                                    </td>
+                                    <td class="text-end text-muted">{{ tx.formatted_date }}</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="small text-muted mb-0">Henüz kredi hareketi bulunmuyor.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const profCatalog = {{ academic_catalog | tojson | safe }};
+document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initAcademicCascade === 'function') {
+        initAcademicCascade({
+            catalog: profCatalog,
+            uniSelectId: 'profUniversity',
+            facSelectId: 'profFaculty',
+            deptSelectId: 'profDepartment',
+            allowAllOption: false,
+            initialUniversity: {{ user.university | tojson | safe }},
+            initialFaculty: {{ user.faculty | tojson | safe }},
+            initialDepartment: {{ user.department | tojson | safe }},
+        });
+    }
+});
+</script>
+{% endblock %}

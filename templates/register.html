@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+
+{% block title %}Hesap Oluştur • Açık Not Havuzu{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+        <div class="auth-card-wrapper">
+            <div class="text-center mb-4">
+                <a href="{{ url_for('index') }}" class="btn btn-sm btn-link text-decoration-none text-muted mb-2">
+                    <i class="fa-solid fa-arrow-left me-1"></i> Not Havuzuna Dön
+                </a>
+                <h1 class="h2 fw-bold text-dark">Öğrenci Hesabı Oluştur</h1>
+                <p class="text-muted small mb-0">
+                    E-posta veya telefon numarası gerekmez — yalnızca temel öğrenci bilgilerinizle hızlıca kayıt olun.
+                </p>
+            </div>
+
+            <div class="alert alert-info border rounded-4 p-3 mb-4 d-flex align-items-start gap-3 shadow-sm">
+                <i class="fa-solid fa-hand-holding-heart fs-4 text-teal mt-1"></i>
+                <div class="small">
+                    <strong>Paylaş-İndir Dayanışma Kuralı:</strong> Hesabınızı açtıktan sonra ilk ders notunuzu yüklediğiniz anda geçici <strong>+5 indirme hakkı</strong> açılır; onaylanan her not +5 hak ve ilk 5 not değerlendirmeniz 1'er hak daha kazandırır.
+                </div>
+            </div>
+
+            <div class="bg-white rounded-4 border p-4 p-md-5 shadow-sm">
+                <form method="POST" action="{{ url_for('register', next=next_url) if next_url else url_for('register') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    {% if next_url %}
+                    <input type="hidden" name="next" value="{{ next_url }}">
+                    {% endif %}
+
+                    <h2 class="h6 fw-bold text-teal text-uppercase mb-3 pb-2 border-bottom">
+                        <i class="fa-solid fa-user-shield me-1"></i> Hesap Bilgileri
+                    </h2>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-12">
+                            <label for="regUsername" class="form-label fw-bold small text-dark">Kullanıcı Adı *</label>
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="regUsername"
+                                name="username"
+                                value="{{ form_data.get('username', '') }}"
+                                placeholder="Örn: ahmet_yilmaz42"
+                                pattern="[A-Za-z0-9_.]{3,30}"
+                                minlength="3"
+                                maxlength="30"
+                                required
+                                autocomplete="username"
+                            >
+                            <div class="form-text small text-muted">3-30 karakter; harf, rakam, alt çizgi (_) ve nokta (.) kullanabilirsiniz.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="regPassword" class="form-label fw-bold small text-dark">Şifre *</label>
+                            <input
+                                type="password"
+                                class="form-control"
+                                id="regPassword"
+                                name="password"
+                                minlength="6"
+                                placeholder="En az 6 karakter"
+                                required
+                                autocomplete="new-password"
+                            >
+                        </div>
+                        <div class="col-md-6">
+                            <label for="regPasswordConfirm" class="form-label fw-bold small text-dark">Şifre Tekrar *</label>
+                            <input
+                                type="password"
+                                class="form-control"
+                                id="regPasswordConfirm"
+                                name="password_confirm"
+                                minlength="6"
+                                placeholder="Şifrenizi tekrar yazın"
+                                required
+                                autocomplete="new-password"
+                            >
+                        </div>
+                    </div>
+
+                    <h2 class="h6 fw-bold text-teal text-uppercase mb-3 pb-2 border-bottom">
+                        <i class="fa-solid fa-id-card me-1"></i> Kişisel & Akademik Bilgiler
+                    </h2>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label for="regFirstName" class="form-label fw-bold small text-dark">Ad *</label>
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="regFirstName"
+                                name="first_name"
+                                value="{{ form_data.get('first_name', '') }}"
+                                placeholder="Adınız"
+                                maxlength="80"
+                                required
+                            >
+                        </div>
+                        <div class="col-md-4">
+                            <label for="regLastName" class="form-label fw-bold small text-dark">Soyad *</label>
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="regLastName"
+                                name="last_name"
+                                value="{{ form_data.get('last_name', '') }}"
+                                placeholder="Soyadınız"
+                                maxlength="80"
+                                required
+                            >
+                        </div>
+                        <div class="col-md-4">
+                            <label for="regBirthDate" class="form-label fw-bold small text-dark">Doğum Tarihi *</label>
+                            <input
+                                type="date"
+                                class="form-control"
+                                id="regBirthDate"
+                                name="birth_date"
+                                value="{{ form_data.get('birth_date', '') }}"
+                                required
+                            >
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="regUniversity" class="form-label fw-bold small text-dark">Okuduğunuz Üniversite *</label>
+                            <select class="form-select filter-select" id="regUniversity" name="university" required>
+                                <option value="" disabled selected>Üniversite Seçiniz</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="regFaculty" class="form-label fw-bold small text-dark">Fakülte *</label>
+                            <select class="form-select filter-select" id="regFaculty" name="faculty" required>
+                                <option value="" disabled selected>Fakülte Seçiniz</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-8">
+                            <label for="regDepartment" class="form-label fw-bold small text-dark">Bölüm *</label>
+                            <select class="form-select filter-select" id="regDepartment" name="department" required>
+                                <option value="" disabled selected>Bölüm Seçiniz</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label for="regClassLevel" class="form-label fw-bold small text-dark">Sınıf *</label>
+                            <select class="form-select filter-select" id="regClassLevel" name="class_level" required>
+                                <option value="" disabled {% if not form_data.get('class_level') %}selected{% endif %}>Seçiniz</option>
+                                <option value="0" {% if form_data.get('class_level') == '0' %}selected{% endif %}>Hazırlık</option>
+                                <option value="1" {% if form_data.get('class_level') == '1' %}selected{% endif %}>1. Sınıf</option>
+                                <option value="2" {% if form_data.get('class_level') == '2' %}selected{% endif %}>2. Sınıf</option>
+                                <option value="3" {% if form_data.get('class_level') == '3' %}selected{% endif %}>3. Sınıf</option>
+                                <option value="4" {% if form_data.get('class_level') == '4' %}selected{% endif %}>4. Sınıf</option>
+                                <option value="5" {% if form_data.get('class_level') == '5' %}selected{% endif %}>5. Sınıf</option>
+                                <option value="6" {% if form_data.get('class_level') == '6' %}selected{% endif %}>6. Sınıf</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="d-grid gap-2">
+                        <button type="submit" class="btn btn-primary-action py-3 fs-6">
+                            <i class="fa-solid fa-user-plus me-2"></i> Hesabımı Oluştur
+                        </button>
+                    </div>
+                </form>
+
+                <div class="text-center mt-4 pt-3 border-top small text-muted">
+                    Zaten bir hesabınız var mı?
+                    <a href="{{ url_for('login', next=next_url) if next_url else url_for('login') }}" class="fw-bold text-teal text-decoration-none ms-1">
+                        Giriş Yapın
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const regCatalog = {{ academic_catalog | tojson | safe }};
+document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initAcademicCascade === 'function') {
+        initAcademicCascade({
+            catalog: regCatalog,
+            uniSelectId: 'regUniversity',
+            facSelectId: 'regFaculty',
+            deptSelectId: 'regDepartment',
+            allowAllOption: false,
+            initialUniversity: {{ form_data.get('university', 'Selçuk Üniversitesi') | tojson | safe }},
+            initialFaculty: {{ form_data.get('faculty', '') | tojson | safe }},
+            initialDepartment: {{ form_data.get('department', '') | tojson | safe }},
+        });
+    }
+});
+</script>
+{% endblock %}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Ana Sayfa • Selçuk Üniversitesi Teknoloji Fakültesi Not Havuzu{% endblock %}
+{% block title %}Ana Sayfa • Üniversite Ders Notu & Kaynak Havuzu{% endblock %}
 
 {% block content %}
 <!-- HERO BÖLÜMÜ -->
@@ -14,7 +14,7 @@
             Bilgiyi Paylaş, <span class="hero-gradient-text">Geleceği Birlikte İnşa Et!</span>
         </h1>
         <p class="hero-subtitle">
-            Selçuk Üniversitesi Teknoloji Fakültesi öğrencileri için vize ve final dönemlerinde ders notlarına, sınav özetlerine ve çalışma kaynaklarına ücretsiz, reklamsız ve hızlı erişim havuzu.
+            Selçuk Üniversitesi'nin tüm fakülteleri ve katılan diğer üniversitelerin öğrencileri için vize ve final dönemlerinde ders notlarına, sınav özetlerine ve çalışma kaynaklarına reklamsız ve hızlı erişim havuzu.
         </p>
 
         <div class="d-flex justify-content-center gap-3 flex-wrap">
@@ -27,6 +27,11 @@
             <a href="{{ url_for('requests_page') }}" class="btn btn-outline-action px-4 py-2">
                 <i class="fa-solid fa-hand-point-up me-1"></i> Not İstek Panosu
             </a>
+            {% if not current_user %}
+            <a href="{{ url_for('register') }}" class="btn btn-outline-action px-4 py-2">
+                <i class="fa-solid fa-user-plus me-1"></i> Hızlı Hesap Aç
+            </a>
+            {% endif %}
         </div>
 
         <!-- İSTATİSTİK ŞERİDİ (STAT STRIP) -->
@@ -86,33 +91,41 @@
                 <input type="hidden" name="course_code" value="{{ current_course_code }}">
                 {% endif %}
 
-                <div class="row g-3 align-items-center">
-                    <!-- Bölüm Filtresi -->
-                    <div class="col-lg-3 col-md-6">
-                        <select name="department" class="form-select filter-select" aria-label="Bölüm Seçiniz">
-                            <option value="">Tüm Bölümler (Fakülte Geneli)</option>
-                            {% for dept_key, dept_name in departments.items() %}
-                            <option value="{{ dept_name }}" {% if current_department == dept_name or current_department == dept_key %}selected{% endif %}>{{ dept_name }}</option>
-                            {% endfor %}
+                <!-- 1. Satır: Üniversite / Fakülte / Bölüm -->
+                <div class="row g-3 align-items-center mb-3">
+                    <div class="col-lg-4 col-md-4">
+                        <select name="university" id="filterUniversitySelect" class="form-select filter-select" aria-label="Üniversite Seçiniz">
+                            <option value="">Tüm Üniversiteler</option>
                         </select>
                     </div>
+                    <div class="col-lg-4 col-md-4">
+                        <select name="faculty" id="filterFacultySelect" class="form-select filter-select" aria-label="Fakülte Seçiniz">
+                            <option value="">Tüm Fakülteler</option>
+                        </select>
+                    </div>
+                    <div class="col-lg-4 col-md-4">
+                        <select name="department" id="filterDepartmentSelect" class="form-select filter-select" aria-label="Bölüm Seçiniz">
+                            <option value="">Tüm Bölümler</option>
+                        </select>
+                    </div>
+                </div>
 
-                    <!-- Arama Çubuğu -->
-                    <div class="col-lg-3 col-md-6">
+                <!-- 2. Satır: Arama, Sınıf, Sınav, Sıralama -->
+                <div class="row g-3 align-items-center">
+                    <div class="col-lg-5 col-md-12">
                         <div class="search-input-wrapper">
                             <i class="fa-solid fa-magnifying-glass search-icon"></i>
                             <input
                                 type="text"
                                 name="q"
                                 class="form-control form-control-search"
-                                placeholder="Ders adı, bölüm veya konu ara..."
+                                placeholder="Ders adı, fakülte, bölüm veya konu ara..."
                                 value="{{ current_search }}"
                                 autocomplete="off"
                             >
                         </div>
                     </div>
 
-                    <!-- Sınıf Düzeyi Filtresi -->
                     <div class="col-lg-2 col-md-4 col-sm-6">
                         <select name="class_level" class="form-select filter-select" aria-label="Sınıf Düzeyi">
                             <option value="">Tüm Sınıflar</option>
@@ -120,10 +133,11 @@
                             <option value="2" {% if current_class == '2' %}selected{% endif %}>2. Sınıf</option>
                             <option value="3" {% if current_class == '3' %}selected{% endif %}>3. Sınıf</option>
                             <option value="4" {% if current_class == '4' %}selected{% endif %}>4. Sınıf</option>
+                            <option value="5" {% if current_class == '5' %}selected{% endif %}>5. Sınıf</option>
+                            <option value="6" {% if current_class == '6' %}selected{% endif %}>6. Sınıf</option>
                         </select>
                     </div>
 
-                    <!-- Sınav Türü Filtresi -->
                     <div class="col-lg-2 col-md-4 col-sm-6">
                         <select name="exam_type" class="form-select filter-select" aria-label="Sınav Türü">
                             <option value="">Tüm Sınavlar</option>
@@ -133,8 +147,7 @@
                         </select>
                     </div>
 
-                    <!-- Sıralama & Filtre Butonu -->
-                    <div class="col-lg-2 col-md-4 col-sm-12 d-flex gap-2">
+                    <div class="col-lg-3 col-md-4 col-sm-12 d-flex gap-2">
                         <select name="sort" class="form-select filter-select" aria-label="Sıralama">
                             <option value="newest" {% if current_sort == 'newest' %}selected{% endif %}>En Yeni</option>
                             <option value="popular" {% if current_sort == 'popular' %}selected{% endif %}>En Çok İndirilen</option>
@@ -148,10 +161,20 @@
                 </div>
 
                 <!-- Aktif Filtre Etiketleri / Temizle -->
-                {% if current_search or current_department or current_course_code or current_class or current_exam or (current_sort and current_sort != 'newest') %}
+                {% if current_search or current_university or current_faculty or current_department or current_course_code or current_class or current_exam or (current_sort and current_sort != 'newest') %}
                 <div class="d-flex align-items-center justify-content-between mt-3 pt-3 border-top flex-wrap gap-2">
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <span class="small text-muted fw-bold">Aktif Filtreler:</span>
+                        {% if current_university %}
+                        <span class="badge bg-teal border">
+                            <i class="fa-solid fa-university me-1"></i>{{ current_university }}
+                        </span>
+                        {% endif %}
+                        {% if current_faculty %}
+                        <span class="badge bg-teal border">
+                            <i class="fa-solid fa-landmark me-1"></i>{{ current_faculty }}
+                        </span>
+                        {% endif %}
                         {% if current_department %}
                         <span class="badge bg-teal border">
                             <i class="fa-solid fa-building-columns me-1"></i>{{ current_department }}
@@ -203,11 +226,11 @@
 
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <div class="btn-group" role="group" aria-label="Görünüm Modu">
-                    <a href="{{ url_for('index', view='cards', department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}"
+                    <a href="{{ url_for('index', view='cards', university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}"
                        class="btn btn-sm btn-outline-action {% if view_mode != 'list' %}active{% endif %}">
                         <i class="fa-solid fa-grip me-1"></i> Kart Görünümü
                     </a>
-                    <a href="{{ url_for('index', view='list', department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}"
+                    <a href="{{ url_for('index', view='list', university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}"
                        class="btn btn-sm btn-outline-action {% if view_mode == 'list' %}active{% endif %}">
                         <i class="fa-solid fa-list me-1"></i> Liste Görünümü
                     </a>
@@ -270,8 +293,11 @@
                                     data-file-count="{{ note.file_count }}">
                                 <i class="fa-solid fa-eye"></i> Önizle
                             </button>
-                            <a href="{{ url_for('download_note', id=note.id) }}" class="btn btn-sm btn-primary-action">
-                                <i class="fa-solid fa-download"></i> {% if note.file_count > 1 %}ZIP{% else %}İndir{% endif %}
+                            {% set note_ok = can_access_note(note) %}
+                            <a href="{{ url_for('download_note', id=note.id) }}"
+                               class="btn btn-sm btn-primary-action"
+                               title="{% if note_ok %}Notu İndir{% else %}İndirmek için giriş yapın veya hak kazanın{% endif %}">
+                                <i class="fa-solid {% if note_ok %}fa-download{% else %}fa-lock{% endif %}"></i> {% if note.file_count > 1 %}ZIP{% else %}İndir{% endif %}
                             </a>
                         </div>
                     </div>
@@ -380,11 +406,13 @@
                             >
                                 <i class="fa-solid fa-eye"></i> Önizle
                             </button>
+                            {% set note_ok = can_access_note(note) %}
                             <a
                                 href="{{ url_for('download_note', id=note.id) }}"
                                 class="btn btn-primary-action"
+                                title="{% if note_ok %}Notu İndir{% else %}İndirmek için giriş yapın veya hak kazanın{% endif %}"
                             >
-                                <i class="fa-solid fa-download"></i> {% if note.file_count > 1 %}İndir (ZIP){% else %}İndir{% endif %}
+                                <i class="fa-solid {% if note_ok %}fa-download{% else %}fa-lock{% endif %}"></i> {% if note.file_count > 1 %}İndir (ZIP){% else %}İndir{% endif %}
                             </a>
                         </div>
                     </div>
@@ -398,21 +426,21 @@
             <nav aria-label="Not Sayfaları" class="mt-5">
                 <ul class="pagination justify-content-center flex-wrap gap-1">
                     <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
-                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.prev_num, view=view_mode, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_prev else '#' }}">
+                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.prev_num, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_prev else '#' }}">
                             <i class="fa-solid fa-chevron-left"></i>
                         </a>
                     </li>
                     {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
                         {% if p %}
                         <li class="page-item {% if p == pagination.page %}active{% endif %}">
-                            <a class="page-link rounded-3" href="{{ url_for('index', page=p, view=view_mode, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}">{{ p }}</a>
+                            <a class="page-link rounded-3" href="{{ url_for('index', page=p, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) }}">{{ p }}</a>
                         </li>
                         {% else %}
                         <li class="page-item disabled"><span class="page-link border-0 bg-transparent">…</span></li>
                         {% endif %}
                     {% endfor %}
                     <li class="page-item {% if not pagination.has_next %}disabled{% endif %}">
-                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.next_num, view=view_mode, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_next else '#' }}">
+                        <a class="page-link rounded-3" href="{{ url_for('index', page=pagination.next_num, view=view_mode, university=current_university, faculty=current_faculty, department=current_department, course_code=current_course_code, q=current_search, class_level=current_class, exam_type=current_exam, sort=current_sort) if pagination.has_next else '#' }}">
                             <i class="fa-solid fa-chevron-right"></i>
                         </a>
                     </li>
@@ -444,4 +472,27 @@
 
     </div>
 </section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const indexCatalog = {{ academic_catalog | tojson | safe }};
+document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initAcademicCascade === 'function') {
+        initAcademicCascade({
+            catalog: indexCatalog,
+            uniSelectId: 'filterUniversitySelect',
+            facSelectId: 'filterFacultySelect',
+            deptSelectId: 'filterDepartmentSelect',
+            allowAllOption: true,
+            allUniLabel: 'Tüm Üniversiteler',
+            allFacLabel: 'Tüm Fakülteler',
+            allDeptLabel: 'Tüm Bölümler',
+            initialUniversity: {{ current_university | tojson | safe }},
+            initialFaculty: {{ current_faculty | tojson | safe }},
+            initialDepartment: {{ current_department | tojson | safe }},
+        });
+    }
+});
+</script>
 {% endblock %}

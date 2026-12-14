@@ -11,7 +11,38 @@ from PIL import Image
 from pypdf import PdfWriter
 
 from app import app, db, reset_admin_rate_limit
-from models import Note, NoteFile, Comment, NoteReport, NoteRequest
+from models import (
+    Note, NoteFile, Comment, NoteReport, NoteRequest,
+    University, Faculty, Department, User,
+    UserDownload, CreditTransaction, Course, Bookmark, ExamSchedule, Notification
+)
+from academic_catalog import seed_academic_catalog
+
+
+def _register_user(
+    client,
+    username='ogrenci1',
+    password='sifre123',
+    first_name='Ahmet',
+    last_name='Yılmaz',
+    birth_date='2003-05-14',
+    university='Selçuk Üniversitesi',
+    faculty='Teknoloji Fakültesi',
+    department='Bilgisayar Mühendisliği',
+    class_level='2',
+):
+    return client.post('/kayit', data={
+        'username': username,
+        'password': password,
+        'password_confirm': password,
+        'first_name': first_name,
+        'last_name': last_name,
+        'birth_date': birth_date,
+        'university': university,
+        'faculty': faculty,
+        'department': department,
+        'class_level': class_level,
+    }, follow_redirects=False)
 
 
 def _make_valid_pdf_bytes(pages: int = 1) -> bytes:
@@ -43,6 +74,7 @@ def client():
 
     with app.app_context():
         db.create_all()
+        seed_academic_catalog()
         pdf_bytes = _make_valid_pdf_bytes(pages=2)
         sample_file = os.path.join(app.config['UPLOAD_FOLDER'], 'test_bil101.pdf')
         with open(sample_file, 'wb') as f:
@@ -50,6 +82,8 @@ def client():
 
         note = Note(
             title="İşletim Sistemleri Temel Notları",
+            university="Selçuk Üniversitesi",
+            faculty="Teknoloji Fakültesi",
             department="Bilgisayar Mühendisliği",
             course_code="BIL101",
             course_name="İŞLETİM SİSTEMLERİ",
@@ -137,6 +171,12 @@ def test_list_view_and_pagination(client):
 
 
 def test_upload_page_and_stats_page(client):
+    # Giriş yapılmadan /not-yukle sayfası giriş ekranına yönlendirmeli
+    guest_up = client.get('/not-yukle', follow_redirects=False)
+    assert guest_up.status_code == 302
+    assert '/giris' in guest_up.headers['Location']
+
+    _register_user(client)
     res_up = client.get('/not-yukle')
     assert res_up.status_code == 200
     assert "Ders Notu & Kaynak Paylaş".encode('utf-8') in res_up.data
@@ -163,11 +203,18 @@ def test_api_upload_valid_pdf_and_duplicate_hash_block(client):
         'files': (io.BytesIO(pdf_content), 'veri_yapilari.pdf')
     }
 
+    # Giriş yapmadan yükleme 401 dönmeli
+    unauth_res = client.post('/api/upload', data=data, content_type='multipart/form-data')
+    assert unauth_res.status_code == 401
+
+    _register_user(client)
+    data['files'] = (io.BytesIO(pdf_content), 'veri_yapilari.pdf')
     response = client.post('/api/upload', data=data, content_type='multipart/form-data')
     assert response.status_code == 201
     json_data = response.get_json()
     assert json_data['success'] is True
     assert json_data['page_count'] == 3
+    assert json_data['download_unlocked'] is True
 
     # Aynı PDF tekrar yüklenmeye çalışıldığında 409 Conflict dönmeli
     dup_data = {
@@ -185,6 +232,7 @@ def test_api_upload_valid_pdf_and_duplicate_hash_block(client):
 
 def test_api_upload_rejects_images_and_non_pdf(client):
     """Görsel (.png/.jpg) dahil PDF dışındaki hiçbir dosya formatına izin verilmemelidir."""
+    _register_user(client)
     img1 = _make_png_bytes((15, 118, 110))
     res = client.post('/api/upload', data={
         'title': 'Görsel Denemesi',
@@ -201,12 +249,15 @@ def test_api_upload_rejects_images_and_non_pdf(client):
 
 def test_api_upload_multiple_pdfs_and_zip_download(client):
     """Tek seferde birden fazla PDF yükleme, ayrı önizleme, ZIP indirme ve toplu silme testi."""
+    _register_user(client)
     pdf1 = _make_valid_pdf_bytes(pages=2)
     pdf2 = _make_valid_pdf_bytes(pages=3)
     pdf3 = _make_valid_pdf_bytes(pages=1)
 
     res = client.post('/api/upload', data={
         'title': 'Hafta 1-3 Slayt Paketi',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
         'department': 'Bilgisayar Mühendisliği',
         'course_code': '3301151',
         'course_name': 'MATEMATİK-1',
@@ -266,6 +317,7 @@ def test_api_upload_multiple_pdfs_and_zip_download(client):
 
 def test_api_upload_more_than_20_pdfs_rejected(client):
     """Tek seferde 20'den fazla PDF gönderilirse 400 dönmelidir."""
+    _register_user(client)
     pdf_bytes = _make_valid_pdf_bytes(pages=1)
     files_list = [(io.BytesIO(pdf_bytes), f'hafta_{i}.pdf') for i in range(21)]
     res = client.post('/api/upload', data={
@@ -286,6 +338,7 @@ def test_api_upload_enforces_25mb_limit(client):
     assert app.config['MAX_SINGLE_PDF_BYTES'] == 25 * 1024 * 1024
     assert app.config['MAX_CONTENT_LENGTH'] == 25 * 1024 * 1024
 
+    _register_user(client)
     oversized_pdf = b'%PDF-1.4\n' + (b'0' * (25 * 1024 * 1024 + 1024))
     res = client.post('/api/upload', data={
         'title': '25 MB Üstü PDF Denemesi',
@@ -304,6 +357,7 @@ def test_api_upload_enforces_25mb_limit(client):
 
 
 def test_api_upload_rejects_invalid_extension_and_fake_pdf(client):
+    _register_user(client)
     bad_ext = {
         'title': 'Tehlikeli Dosya',
         'course_code': 'BIL101',
@@ -330,6 +384,7 @@ def test_api_upload_rejects_invalid_extension_and_fake_pdf(client):
 
 
 def test_unapproved_note_hidden_from_download_and_preview(client):
+    _register_user(client)
     pdf_content = _make_valid_pdf_bytes(pages=1)
     upload_res = client.post('/api/upload', data={
         'title': 'Onaysız Gizli Not',
@@ -341,7 +396,7 @@ def test_unapproved_note_hidden_from_download_and_preview(client):
     }, content_type='multipart/form-data')
     pending_id = upload_res.get_json()['note_id']
 
-    # Anonim kullanıcı indiremez ve önizleyemez
+    # Normal kullanıcı onaylanmamış notu indiremez ve önizleyemez
     assert client.get(f'/download/{pending_id}').status_code == 404
     assert client.get(f'/preview/{pending_id}').status_code == 404
     assert client.post(f'/api/vote/{pending_id}', json={'vote_type': 'up'}).status_code == 404
@@ -394,6 +449,21 @@ def test_api_report_persists_reason_and_admin_clears(client):
 
 
 def test_download_note(client):
+    _register_user(client)
+    pdf_own = _make_valid_pdf_bytes(pages=1)
+    up_res = client.post('/api/upload', data={
+        'title': 'Kendi Paylaştığım Not',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_own), 'kendi_notum.pdf')
+    }, content_type='multipart/form-data')
+    assert up_res.status_code == 201
+
     response = client.get('/download/1')
     assert response.status_code == 200
     assert response.data.startswith(b'%PDF-')
@@ -422,9 +492,12 @@ def test_admin_login_rate_limit_and_open_redirect_protection(client):
 
 
 def test_admin_edit_and_approve_note(client):
+    _register_user(client)
     pdf_content = _make_valid_pdf_bytes(pages=1)
     up_res = client.post('/api/upload', data={
         'title': 'Yanlış Başlık',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
         'department': 'Bilgisayar Mühendisliği',
         'course_code': '3301151',
         'course_name': 'MATEMATİK-1',
@@ -437,6 +510,8 @@ def test_admin_edit_and_approve_note(client):
     client.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
     edit_res = client.post(f'/admin/notes/{nid}/edit', data={
         'title': 'Düzeltilmiş Matematik-1 Vize Özeti',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Mühendislik',
         'department': 'Bilgisayar Mühendisliği',
         'course_code': '3301151',
         'course_name': 'MATEMATİK-1',
@@ -454,8 +529,11 @@ def test_admin_edit_and_approve_note(client):
 
 
 def test_note_request_board_and_fulfillment_flow(client):
+    _register_user(client)
     # 1. Not isteği oluştur
     req_res = client.post('/api/requests', json={
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
         'department': 'Bilgisayar Mühendisliği',
         'course_code': '3301352',
         'course_name': 'İŞLETİM SİSTEMLERİ',
@@ -476,6 +554,8 @@ def test_note_request_board_and_fulfillment_flow(client):
     pdf_content = _make_valid_pdf_bytes(pages=2)
     up_res = client.post('/api/upload', data={
         'title': '2025 Final Öncesi Konu Özeti',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
         'department': 'Bilgisayar Mühendisliği',
         'course_code': '3301352',
         'course_name': 'İŞLETİM SİSTEMLERİ',
@@ -624,8 +704,15 @@ def test_month_year_date_format_and_ascii_download_filename(client):
     assert "14 Kasım 2025".encode('utf-8') not in res_home.data
 
     with client.get(f'/download/{nid}') as dl:
-        assert dl.status_code == 200
-        disp = dl.headers.get('Content-Disposition', '')
+        # Misafir kullanıcı indirme sırasında giriş ekranına yönlendirilmelidir
+        assert dl.status_code == 302
+        assert '/giris' in dl.headers['Location']
+
+    # Yönetici oturumu ile dosya adı doğrulaması
+    client.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    with client.get(f'/download/{nid}') as dl_admin:
+        assert dl_admin.status_code == 200
+        disp = dl_admin.headers.get('Content-Disposition', '')
         assert 'Ayrik_Matematik_Ozeti.pdf' in disp
 
 
@@ -701,3 +788,877 @@ def test_health_endpoint(client, monkeypatch):
     res_degraded = client.get('/health')
     assert res_degraded.status_code == 200
     assert res_degraded.get_json() == {'status': 'ok', 'db': 'degraded'}
+
+
+def test_selcuk_catalog_has_all_24_faculties_and_departments(client):
+    """Selçuk Üniversitesi tüm 24 fakültesi ve bölümleriyle katalogda yer almalıdır."""
+    res = client.get('/api/catalog')
+    assert res.status_code == 200
+    data = res.get_json()
+    assert data['success'] is True
+
+    selcuk = next((u for u in data['universities'] if u['name'] == 'Selçuk Üniversitesi'), None)
+    assert selcuk is not None
+    assert len(selcuk['faculties']) == 24
+
+    fac_map = {f['name']: [d['name'] for d in f['departments']] for f in selcuk['faculties']}
+    assert 'Hukuk' in fac_map['Hukuk Fakültesi']
+    assert 'Tıp' in fac_map['Tıp Fakültesi']
+    assert 'Psikoloji' in fac_map['Edebiyat Fakültesi']
+    assert 'Bilgisayar Mühendisliği' in fac_map['Teknoloji Fakültesi']
+    assert 'Mekatronik Mühendisliği' in fac_map['Teknoloji Fakültesi']
+    assert 'Yönetim Bilişim Sistemleri' in fac_map['Beyşehir Ali Akkanat İşletme Fakültesi']
+    assert 'Gastronomi ve Mutfak Sanatları' in fac_map['Turizm Fakültesi']
+
+
+def test_university_faculty_department_filters(client):
+    """Ana sayfa ve /api/notes üniversite, fakülte ve bölüm filtrelemesi yapabilmelidir."""
+    with app.app_context():
+        law_note = Note(
+            title='Anayasa Hukuku Ders Notu',
+            university='Selçuk Üniversitesi',
+            faculty='Hukuk Fakültesi',
+            department='Hukuk',
+            course_code='HUK101',
+            course_name='ANAYASA HUKUKU',
+            class_level=1,
+            exam_type='Vize',
+            file_path='test_bil101.pdf',
+            file_type='pdf',
+            file_size=500,
+            is_approved=True,
+        )
+        other_uni_note = Note(
+            title='Algoritma Tasarımı Özeti',
+            university='Necmettin Erbakan Üniversitesi',
+            faculty='Mühendislik Fakültesi',
+            department='Bilgisayar Mühendisliği',
+            course_code='NEU201',
+            course_name='ALGORİTMA TASARIMI',
+            class_level=2,
+            exam_type='Final',
+            file_path='test_bil101.pdf',
+            file_type='pdf',
+            file_size=600,
+            is_approved=True,
+        )
+        db.session.add(law_note)
+        db.session.add(other_uni_note)
+        db.session.commit()
+
+    res_law = client.get('/?university=Selçuk Üniversitesi&faculty=Hukuk Fakültesi&department=Hukuk')
+    assert res_law.status_code == 200
+    assert 'Anayasa Hukuku Ders Notu'.encode('utf-8') in res_law.data
+    assert 'İşletim Sistemleri Temel Notları'.encode('utf-8') not in res_law.data
+    assert 'Algoritma Tasarımı Özeti'.encode('utf-8') not in res_law.data
+
+    api_res = client.get('/api/notes?university=Necmettin Erbakan Üniversitesi')
+    assert api_res.status_code == 200
+    api_json = api_res.get_json()
+    assert api_json['count'] == 1
+    assert api_json['notes'][0]['course_code'] == 'NEU201'
+
+
+def test_admin_university_faculty_department_crud(client):
+    """Yönetici panelinden yeni üniversite, fakülte ve bölüm eklenip silinebilmelidir."""
+    client.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+
+    # 1. Üniversite ekle
+    res_uni = client.post('/admin/universities/add', data={
+        'name': 'Ankara Üniversitesi',
+        'city': 'Ankara',
+        'short_name': 'AÜ',
+    }, follow_redirects=False)
+    assert res_uni.status_code == 302
+    assert '#tab-catalog' in res_uni.headers['Location']
+
+    with app.app_context():
+        uni = University.query.filter_by(name='Ankara Üniversitesi').first()
+        assert uni is not None
+        uni_id = uni.id
+
+    # 2. Fakülte ekle
+    client.post('/admin/faculties/add', data={
+        'university_id': str(uni_id),
+        'name': 'Mühendislik Fakültesi',
+    })
+    with app.app_context():
+        fac = Faculty.query.filter_by(university_id=uni_id, name='Mühendislik Fakültesi').first()
+        assert fac is not None
+        fac_id = fac.id
+
+    # 3. Bölüm ekle
+    client.post('/admin/departments/add', data={
+        'faculty_id': str(fac_id),
+        'name': 'Yapay Zeka ve Veri Mühendisliği',
+    })
+    with app.app_context():
+        dept = Department.query.filter_by(faculty_id=fac_id, name='Yapay Zeka ve Veri Mühendisliği').first()
+        assert dept is not None
+        dept_id = dept.id
+
+    # 4. Katalog API'sinde görünmeli
+    cat_res = client.get('/api/catalog').get_json()
+    ankara = next(u for u in cat_res['universities'] if u['name'] == 'Ankara Üniversitesi')
+    assert ankara['faculties'][0]['departments'][0]['name'] == 'Yapay Zeka ve Veri Mühendisliği'
+
+    # 5. Bölüm -> Fakülte -> Üniversite silme
+    client.post(f'/admin/departments/{dept_id}/delete')
+    client.post(f'/admin/faculties/{fac_id}/delete')
+    client.post(f'/admin/universities/{uni_id}/delete')
+    with app.app_context():
+        assert db.session.get(University, uni_id) is None
+
+    # Tek kalan üniversite (Selçuk Üniversitesi) silinememeli
+    with app.app_context():
+        selcuk_id = University.query.filter_by(name='Selçuk Üniversitesi').first().id
+    client.post(f'/admin/universities/{selcuk_id}/delete')
+    with app.app_context():
+        assert db.session.get(University, selcuk_id) is not None
+
+
+def test_user_register_login_logout_and_profile_no_email_phone(client):
+    """Kayıt formu e-posta veya telefon istememeli; kişisel ve akademik bilgilerle hesap açılmalıdır."""
+    reg_page = client.get('/kayit')
+    assert reg_page.status_code == 200
+    html_lower = reg_page.data.decode('utf-8').lower()
+    assert 'type="email"' not in html_lower
+    assert 'type="tel"' not in html_lower
+    assert 'name="email"' not in html_lower
+    assert 'name="phone"' not in html_lower
+
+    reg_res = _register_user(
+        client,
+        username='Zeynep_42',
+        password='gizliSifre42',
+        first_name='Zeynep',
+        last_name='Demir',
+        birth_date='2004-02-20',
+        university='Selçuk Üniversitesi',
+        faculty='Hukuk Fakültesi',
+        department='Hukuk',
+        class_level='3',
+    )
+    assert reg_res.status_code == 302
+
+    # Profilim sayfası
+    prof_res = client.get('/profil')
+    assert prof_res.status_code == 200
+    assert 'Zeynep Demir'.encode('utf-8') in prof_res.data
+    assert b'@Zeynep_42' in prof_res.data
+    assert 'Hukuk Fakültesi'.encode('utf-8') in prof_res.data
+    assert 'İndirme Hakkınız: 0 (Kilitli)'.encode('utf-8') in prof_res.data
+
+    # Profil güncelleme
+    upd_res = client.post('/profil', data={
+        'first_name': 'Zeynep',
+        'last_name': 'Kaya',
+        'birth_date': '2004-02-20',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Edebiyat Fakültesi',
+        'department': 'Psikoloji',
+        'class_level': '4',
+    }, follow_redirects=True)
+    assert upd_res.status_code == 200
+    assert 'Zeynep Kaya'.encode('utf-8') in upd_res.data
+    assert 'Psikoloji'.encode('utf-8') in upd_res.data
+
+    # Çıkış ve tekrar giriş (büyük/küçük harf duyarsız kullanıcı adı)
+    client.get('/cikis')
+    assert client.get('/profil', follow_redirects=False).status_code == 302
+
+    bad_login = client.post('/giris', data={'username': 'zeynep_42', 'password': 'wrong'})
+    assert bad_login.status_code == 401
+
+    good_login = client.post('/giris', data={'username': 'zeynep_42', 'password': 'gizliSifre42'}, follow_redirects=False)
+    assert good_login.status_code == 302
+    assert client.get('/profil').status_code == 200
+
+
+def test_download_and_preview_require_login_and_one_uploaded_note(client):
+    """Ödev.com kuralı: Misafir ve 0 notu olan üye indiremez/önizleyemez; 1 not yükleyince açılır."""
+    # 1. Misafir kullanıcı
+    dl_guest = client.get('/download/1', follow_redirects=False)
+    assert dl_guest.status_code == 302
+    assert '/giris' in dl_guest.headers['Location']
+
+    prev_guest = client.get('/preview/1')
+    assert prev_guest.status_code == 401
+    assert prev_guest.get_json()['reason'] == 'login_required'
+
+    # 2. Yeni kayıt olmuş (0 notu olan) kullanıcı
+    _register_user(client, username='yeni_uye')
+    dl_zero = client.get('/download/1', follow_redirects=False)
+    assert dl_zero.status_code == 302
+    assert '/not-yukle' in dl_zero.headers['Location']
+
+    prev_zero = client.get('/preview/1')
+    assert prev_zero.status_code == 403
+    assert prev_zero.get_json()['reason'] == 'insufficient_credits'
+
+    # 3. İlk not yüklenince geçici +5 hak açılmalı ve indirme/önizleme çalışmalı
+    pdf_bytes = _make_valid_pdf_bytes(pages=1)
+    up_res = client.post('/api/upload', data={
+        'title': 'Dayanışma Notu 1',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Hukuk Fakültesi',
+        'department': 'Hukuk',
+        'course_code': 'HUK102',
+        'course_name': 'MEDENİ HUKUK',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'medeni.pdf')
+    }, content_type='multipart/form-data')
+    assert up_res.status_code == 201
+    up_json = up_res.get_json()
+    assert up_json['credits'] == 5
+    uploaded_id = up_json['note_id']
+
+    assert client.get('/preview/1').status_code == 200
+    assert client.get('/download/1').status_code == 200
+
+    # İlk indirme sonrası 4 hak kalmalı, aynı notu tekrar indirmede hak düşmemeli
+    with app.app_context():
+        u = User.query.filter_by(username='yeni_uye').first()
+        assert u.download_credits == 4
+    assert client.get('/download/1').status_code == 200
+    with app.app_context():
+        u = User.query.filter_by(username='yeni_uye').first()
+        assert u.download_credits == 4
+
+    # 4. Admin onaylanmamış ilk notu silerse geçici 5 hak geri alınmalı (max(0, 4-5) = 0)
+    with app.app_context():
+        note2 = Note(
+            title='Başka Bir Onaylı Not',
+            university='Selçuk Üniversitesi',
+            faculty='Teknoloji Fakültesi',
+            department='Bilgisayar Mühendisliği',
+            course_code='BIL202',
+            course_name='VERİ YAPILARI',
+            class_level=2,
+            exam_type='Final',
+            file_path='test_bil101.pdf',
+            is_approved=True,
+        )
+        db.session.add(note2)
+        db.session.commit()
+        note2_id = note2.id
+
+    admin_client = app.test_client()
+    admin_client.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    assert admin_client.get('/download/1').status_code == 200
+    admin_client.post(f'/admin/notes/{uploaded_id}/delete')
+
+    with app.app_context():
+        u = User.query.filter_by(username='yeni_uye').first()
+        assert u.download_credits == 0
+        assert u.first_upload_bonus_granted is False
+    # Daha önce 1 hak harcanıp açılmış Not #1 ücretsiz kalırken, açılmamış Not #2 için 403 dönmeli
+    assert client.get('/preview/1').status_code == 200
+    assert client.get(f'/preview/{note2_id}').status_code == 403
+
+
+def test_credit_economy_first_upload_approval_review_and_redownload(client):
+    """Onaylanan her not +5 hak, ilk 5 farklı not değerlendirmesi +1'er hak kazandırmalıdır."""
+    # Başka bir kullanıcıya ait onaylı ek notlar oluştur
+    with app.app_context():
+        extra_ids = []
+        for idx in range(6):
+            n = Note(
+                title=f'Değerlendirme Notu {idx + 1}',
+                university='Selçuk Üniversitesi',
+                faculty='Teknoloji Fakültesi',
+                department='Bilgisayar Mühendisliği',
+                course_code=f'BIL90{idx}',
+                course_name=f'DERS {idx + 1}',
+                class_level=2,
+                exam_type='Final',
+                file_path='test_bil101.pdf',
+                file_type='pdf',
+                file_size=400,
+                is_approved=True,
+            )
+            db.session.add(n)
+            db.session.flush()
+            extra_ids.append(n.id)
+        db.session.commit()
+
+    _register_user(client, username='kredi_test')
+
+    # 0 hak ile başlıyor -> ilk 5 farklı nota >=10 karakter yorum yazınca 5 hak kazanmalı
+    for i in range(5):
+        res = client.post(f'/api/notes/{extra_ids[i]}/comment', json={
+            'content': f'Çok faydalı bir ders notu olmuş, özellikle {i + 1}. bölüm harika!'
+        })
+        assert res.status_code == 200
+        assert res.get_json()['review_bonus_granted'] is True
+
+    # 6. farklı notta veya aynı notta tekrar yorumda kredi verilmemeli
+    res_6th = client.post(f'/api/notes/{extra_ids[5]}/comment', json={
+        'content': 'Bu 6. değerlendirme ama hak sınırı 5 olduğu için kredi vermemeli.'
+    })
+    assert res_6th.status_code == 200
+    assert res_6th.get_json()['review_bonus_granted'] is False
+
+    res_dup = client.post(f'/api/notes/{extra_ids[0]}/comment', json={
+        'content': 'Aynı nota ikinci yorum da kredi vermemeli.'
+    })
+    assert res_dup.status_code == 200
+    assert res_dup.get_json()['review_bonus_granted'] is False
+
+    with app.app_context():
+        u = User.query.filter_by(username='kredi_test').first()
+        assert u.download_credits == 5
+        assert u.review_credit_count == 5
+
+    # İlk notu yükle -> geçici +5 (toplam 10) -> onaylanınca kalıcı kalır (hala 10)
+    pdf1 = _make_valid_pdf_bytes(pages=1)
+    up1 = client.post('/api/upload', data={
+        'title': 'Birinci Notum',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf1), 'not1.pdf')
+    }, content_type='multipart/form-data').get_json()
+    nid1 = up1['note_id']
+    assert up1['credits'] == 10
+
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f'/admin/notes/{nid1}/approve')
+    # Çift onay kredi eklememeli
+    admin_c.post(f'/admin/notes/{nid1}/approve')
+
+    with app.app_context():
+        u = User.query.filter_by(username='kredi_test').first()
+        assert u.download_credits == 10
+
+    # 2. notu yükle (henüz kredi yok) -> admin onaylayınca +5 (toplam 15)
+    pdf2 = _make_valid_pdf_bytes(pages=2)
+    up2 = client.post('/api/upload', data={
+        'title': 'İkinci Notum',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301152',
+        'course_name': 'FİZİK-1',
+        'class_level': '1',
+        'exam_type': 'Final',
+        'files': (io.BytesIO(pdf2), 'not2.pdf')
+    }, content_type='multipart/form-data').get_json()
+    nid2 = up2['note_id']
+    assert up2['credits'] == 10
+
+    admin_c.post(f'/admin/notes/{nid2}/approve')
+    with app.app_context():
+        u = User.query.filter_by(username='kredi_test').first()
+        assert u.download_credits == 15
+
+
+def test_teknoloji_fakultesi_all_5_departments_and_course_suggestion_pool(client):
+    """Teknoloji Fakültesi'nin 5 bölümü de Bologna derslerine sahip olmalı ve ders öneri havuzu çalışmalıdır."""
+    mct_res = client.get('/api/courses?university=Selçuk Üniversitesi&faculty=Teknoloji Fakültesi&department=Mekatronik Mühendisliği')
+    assert mct_res.status_code == 200
+    mct_json = mct_res.get_json()
+    assert mct_json['count'] >= 30
+    assert any(c['code'] == '3305502' for c in mct_json['courses'])
+
+    mm_res = client.get('/api/courses?university=Selçuk Üniversitesi&faculty=Teknoloji Fakültesi&department=Metalurji ve Malzeme Mühendisliği')
+    assert mm_res.status_code == 200
+    mm_json = mm_res.get_json()
+    assert mm_json['count'] >= 30
+    assert any(c['code'] == '3304501' for c in mm_json['courses'])
+
+    # Öğrenci Hukuk Fakültesi için yeni ders önersin
+    _register_user(client, username='hukuk_ogrencisi', faculty='Hukuk Fakültesi', department='Hukuk')
+    sug_res = client.post('/api/courses/suggest', json={
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Hukuk Fakültesi',
+        'department': 'Hukuk',
+        'code': 'HUK205',
+        'name': 'BORÇLAR HUKUKU GENEL HÜKÜMLER',
+        'class_level': '2',
+    })
+    assert sug_res.status_code == 201
+    assert sug_res.get_json()['approved'] is False
+    cid = sug_res.get_json()['course']['id']
+
+    # Onaylanmadan /api/courses içinde görünmemeli
+    before_res = client.get('/api/courses?university=Selçuk Üniversitesi&faculty=Hukuk Fakültesi&department=Hukuk').get_json()
+    assert not any(c['code'] == 'HUK205' for c in before_res['courses'])
+
+    # Admin onaylayınca /api/courses içinde görünmeli
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f'/admin/courses/{cid}/approve')
+
+    after_res = client.get('/api/courses?university=Selçuk Üniversitesi&faculty=Hukuk Fakültesi&department=Hukuk').get_json()
+    assert any(c['code'] == 'HUK205' for c in after_res['courses'])
+
+    # Ayrıca yeni ders kodlu bir not onaylandığında ders otomatik Course havuzuna eklenmeli
+    pdf_bytes = _make_valid_pdf_bytes(pages=1)
+    up = client.post('/api/upload', data={
+        'title': 'Ceza Hukuku Özeti',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Hukuk Fakültesi',
+        'department': 'Hukuk',
+        'course_code': 'HUK301',
+        'course_name': 'CEZA HUKUKU ÖZEL HÜKÜMLER',
+        'class_level': '3',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'ceza.pdf')
+    }, content_type='multipart/form-data').get_json()
+    admin_c.post(f"/admin/notes/{up['note_id']}/approve")
+
+    auto_res = client.get('/api/courses?university=Selçuk Üniversitesi&faculty=Hukuk Fakültesi&department=Hukuk').get_json()
+    assert any(c['code'] == 'HUK301' for c in auto_res['courses'])
+
+
+def test_leaderboard_and_badges(client):
+    """Liderlik tablosu ve profil rozetleri katkı verilerine göre çalışmalıdır."""
+    _register_user(client, username='lider_ogrenci', first_name='Emre', last_name='Yıldız')
+    pdf_bytes = _make_valid_pdf_bytes(pages=1)
+    up = client.post('/api/upload', data={
+        'title': 'Liderlik Test Notu',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'lider.pdf')
+    }, content_type='multipart/form-data').get_json()
+
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f"/admin/notes/{up['note_id']}/approve")
+
+    prof = client.get('/profil')
+    assert prof.status_code == 200
+    assert 'İlk Paylaşım'.encode('utf-8') in prof.data
+    assert 'Onaylı Paylaşımcı'.encode('utf-8') in prof.data
+
+    lb = client.get('/liderlik')
+    assert lb.status_code == 200
+    assert 'Emre Yıldız'.encode('utf-8') in lb.data
+    assert 'Teknoloji Fakültesi'.encode('utf-8') in lb.data
+    assert 'Selçuk Üniversitesi'.encode('utf-8') in lb.data
+
+
+def test_sub_moderator_role_assignment_and_scope_enforcement(client):
+    """Süper admin alt moderatör atayabilmeli; moderatör yalnızca kendi kapsamını yönetebilmelidir."""
+    # İki farklı fakülteye ait bekleyen notlar oluştur
+    with app.app_context():
+        n_law = Note(
+            title='Hukuk Bekleyen Not',
+            university='Selçuk Üniversitesi',
+            faculty='Hukuk Fakültesi',
+            department='Hukuk',
+            course_code='HUK110',
+            course_name='ROMA HUKUKU',
+            class_level=1,
+            exam_type='Vize',
+            file_path='test_bil101.pdf',
+            is_approved=False,
+        )
+        n_tech = Note(
+            title='Teknoloji Bekleyen Not',
+            university='Selçuk Üniversitesi',
+            faculty='Teknoloji Fakültesi',
+            department='Bilgisayar Mühendisliği',
+            course_code='3301151',
+            course_name='MATEMATİK-1',
+            class_level=1,
+            exam_type='Vize',
+            file_path='test_bil101.pdf',
+            is_approved=False,
+        )
+        db.session.add(n_law)
+        db.session.add(n_tech)
+        db.session.commit()
+        law_id = n_law.id
+        tech_id = n_tech.id
+
+    _register_user(client, username='hukuk_mod', faculty='Hukuk Fakültesi', department='Hukuk')
+    with app.app_context():
+        mod_user_id = User.query.filter_by(username='hukuk_mod').first().id
+
+    # Moderatör olmadan /admin erişimi reddedilmeli
+    assert client.get('/admin', follow_redirects=False).status_code == 302
+
+    # Süper admin tarafından Hukuk Fakültesi moderatörü olarak ata
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    role_res = admin_c.post(f'/admin/users/{mod_user_id}/role', data={
+        'role': 'moderator',
+        'mod_university': 'Selçuk Üniversitesi',
+        'mod_faculty': 'Hukuk Fakültesi',
+        'mod_department': '',
+    }, follow_redirects=False)
+    assert role_res.status_code == 302
+
+    # Alt moderatör /admin görebilir ama yalnızca Hukuk Fakültesi notunu görür
+    mod_dash = client.get('/admin')
+    assert mod_dash.status_code == 200
+    assert 'Hukuk Bekleyen Not'.encode('utf-8') in mod_dash.data
+    assert 'Teknoloji Bekleyen Not'.encode('utf-8') not in mod_dash.data
+
+    # Kendi fakültesindeki notu onaylayabilir
+    assert client.post(f'/admin/notes/{law_id}/approve', follow_redirects=False).status_code == 302
+    with app.app_context():
+        assert db.session.get(Note, law_id).is_approved is True
+
+    # Başka fakültedeki notu onaylayamaz (403)
+    assert client.post(f'/admin/notes/{tech_id}/approve').status_code == 403
+
+    # Süper admin yetkili rol/üniversite rotalarına erişemez
+    assert client.post(f'/admin/users/{mod_user_id}/role', data={'role': 'student'}, follow_redirects=False).status_code == 302
+    assert client.post('/admin/universities/add', data={'name': 'Yetkisiz Üni'}, follow_redirects=False).status_code == 302
+    with app.app_context():
+        assert University.query.filter_by(name='Yetkisiz Üni').first() is None
+
+    # Süper admin yetkiyi geri alınca moderatörün erişimi kapanır
+    admin_c.post(f'/admin/users/{mod_user_id}/role', data={'role': 'student'})
+    assert client.get('/admin', follow_redirects=False).status_code == 302
+
+
+def test_bookmarks_exam_schedule_and_notifications(client):
+    """Favorileme, sınav takvimi ekleme ve eşleşen ders notu onayında otomatik bildirim testleri."""
+    _register_user(client, username='takvim_ogrenci')
+
+    # 1. Notu favorilere ekle -> profilde görünmeli -> tekrar tıklayınca çıkmalı
+    bm1 = client.post('/api/bookmarks/1')
+    assert bm1.status_code == 200
+    assert bm1.get_json()['bookmarked'] is True
+    assert 'İşletim Sistemleri Temel Notları'.encode('utf-8') in client.get('/profil').data
+
+    bm2 = client.post('/api/bookmarks/1')
+    assert bm2.status_code == 200
+    assert bm2.get_json()['bookmarked'] is False
+
+    # 2. Sınav takvimine gelecek tarihli bir ders ekle
+    from datetime import date, timedelta
+    future_date = (date.today() + timedelta(days=7)).strftime('%Y-%m-%d')
+    cal_res = client.post('/takvim/ekle', data={
+        'course_code': '3301501',
+        'course_name': 'YAZILIM MÜHENDİSLİĞİ',
+        'exam_type': 'Vize',
+        'exam_date': future_date,
+        'notes': '1-6. haftalar',
+    }, follow_redirects=True)
+    assert cal_res.status_code == 200
+    assert 'YAZILIM MÜHENDİSLİĞİ'.encode('utf-8') in cal_res.data
+    assert '7 gün kaldı'.encode('utf-8') in cal_res.data
+
+    # 3. Başka biri bu ders için not yükleyip admin onaylayınca sınav sahibine otomatik bildirim gitmeli
+    other_c = app.test_client()
+    _register_user(other_c, username='not_paylasan')
+    pdf_bytes = _make_valid_pdf_bytes(pages=1)
+    up = other_c.post('/api/upload', data={
+        'title': 'Yazılım Mühendisliği Vize Özeti',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301501',
+        'course_name': 'YAZILIM MÜHENDİSLİĞİ',
+        'class_level': '3',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'ym.pdf')
+    }, content_type='multipart/form-data').get_json()
+
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f"/admin/notes/{up['note_id']}/approve")
+
+    cal_after = client.get('/takvim')
+    assert cal_after.status_code == 200
+    assert 'Sınav Dersinize Yeni Not'.encode('utf-8') in cal_after.data
+    assert 'Yazılım Mühendisliği Vize Özeti'.encode('utf-8') in cal_after.data
+
+    # Tüm bildirimleri okundu işaretle
+    read_res = client.post('/api/notifications/read-all', json={})
+    assert read_res.status_code == 200
+    with app.app_context():
+        u = User.query.filter_by(username='takvim_ogrenci').first()
+        assert Notification.query.filter_by(user_id=u.id, is_read=False).count() == 0
+
+
+def test_cross_faculty_upload_does_not_hijack_teknoloji_bologna_code(client):
+    """Başka fakültelerde manuel girilen dersler Teknoloji Fakültesi Bologna kodunu almamalıdır."""
+    _register_user(client, username='fen_ogrencisi', faculty='Fen Fakültesi', department='Fizik')
+    pdf1 = _make_valid_pdf_bytes(pages=1)
+    res_fen = client.post('/api/upload', data={
+        'title': 'Fen Fizik 1 Notu',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Fen Fakültesi',
+        'department': 'Fizik',
+        'course_code': '',
+        'course_name': 'FİZİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf1), 'fen_fizik.pdf')
+    }, content_type='multipart/form-data')
+    assert res_fen.status_code == 201
+    fen_nid = res_fen.get_json()['note_id']
+    with app.app_context():
+        fen_note = db.session.get(Note, fen_nid)
+        assert fen_note.course_code == 'GENEL'
+
+    # Teknoloji Fakültesi Makine Mühendisliği ise kendi Matematik-1 kodunu (3303120) almalı (Bilgisayar'ın 3301151'ini değil)
+    pdf2 = _make_valid_pdf_bytes(pages=3)
+    res_me = client.post('/api/upload', data={
+        'title': 'Makine Mat 1 Notu',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Makine Mühendisliği',
+        'course_code': '',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf2), 'makine_mat.pdf')
+    }, content_type='multipart/form-data')
+    assert res_me.status_code == 201
+    me_nid = res_me.get_json()['note_id']
+    with app.app_context():
+        me_note = db.session.get(Note, me_nid)
+        assert me_note.course_code == '3303120'
+
+
+def test_genel_course_code_related_notes_isolated_by_course_and_department(client):
+    """'GENEL' ders kodlu notlar detay sayfasında farklı bölüm veya ders adlarıyla karışmamalıdır."""
+    with app.app_context():
+        n_tip1 = Note(
+            title='Tıp Anatomi Vize 1',
+            university='Selçuk Üniversitesi',
+            faculty='Tıp Fakültesi',
+            department='Tıp',
+            course_code='GENEL',
+            course_name='ANATOMİ',
+            class_level=1,
+            exam_type='Vize',
+            file_path='test_bil101.pdf',
+            is_approved=True,
+        )
+        n_tip2 = Note(
+            title='Tıp Anatomi Final 2',
+            university='Selçuk Üniversitesi',
+            faculty='Tıp Fakültesi',
+            department='Tıp',
+            course_code='GENEL',
+            course_name='ANATOMİ',
+            class_level=1,
+            exam_type='Final',
+            file_path='test_bil101.pdf',
+            is_approved=True,
+        )
+        n_huk = Note(
+            title='Hukuk Anayasa Özeti',
+            university='Selçuk Üniversitesi',
+            faculty='Hukuk Fakültesi',
+            department='Hukuk',
+            course_code='GENEL',
+            course_name='ANAYASA HUKUKU',
+            class_level=1,
+            exam_type='Vize',
+            file_path='test_bil101.pdf',
+            is_approved=True,
+        )
+        db.session.add_all([n_tip1, n_tip2, n_huk])
+        db.session.commit()
+        tip1_id = n_tip1.id
+
+    res = client.get(f'/not/{tip1_id}')
+    assert res.status_code == 200
+    assert 'Tıp Anatomi Final 2'.encode('utf-8') in res.data
+    assert 'Hukuk Anayasa Özeti'.encode('utf-8') not in res.data
+
+
+def test_stats_page_includes_5th_and_6th_year_and_distinct_genel_courses(client):
+    """İstatistikler sayfasında 5. ve 6. sınıf verileri yer almalı ve farklı GENEL dersler ayrı sayılmalıdır."""
+    import json
+    with app.app_context():
+        n5 = Note(
+            title='5. Sınıf Klinik Notu',
+            university='Selçuk Üniversitesi',
+            faculty='Tıp Fakültesi',
+            department='Tıp',
+            course_code='GENEL',
+            course_name='DAHİLİYE',
+            class_level=5,
+            exam_type='Final',
+            file_path='test_bil101.pdf',
+            is_approved=True,
+        )
+        n6 = Note(
+            title='6. Sınıf İntörn Notu',
+            university='Selçuk Üniversitesi',
+            faculty='Tıp Fakültesi',
+            department='Tıp',
+            course_code='GENEL',
+            course_name='ACİL TIP',
+            class_level=6,
+            exam_type='Genel',
+            file_path='test_bil101.pdf',
+            is_approved=True,
+        )
+        db.session.add_all([n5, n6])
+        db.session.commit()
+
+    res = client.get('/istatistikler')
+    assert res.status_code == 200
+    html = res.data.decode('utf-8')
+    chunk = html.split('<script id="chartData" type="application/json">', 1)[1].split('</script>', 1)[0]
+    chart_json = json.loads(chunk)
+    assert len(chart_json['classStats']) == 6
+    assert chart_json['classStats'][4] == 1
+    assert chart_json['classStats'][5] == 1
+
+    # BIL101 + DAHİLİYE (GENEL) + ACİL TIP (GENEL) = 3 benzersiz ders
+    from app import _count_distinct_approved_courses
+    with app.app_context():
+        assert _count_distinct_approved_courses() == 3
+
+
+def test_unlocked_note_shows_download_icon_when_credits_reach_zero(client):
+    """Kredisi 0 olan kullanıcının kendi yüklediği ve önceden açtığı notlar ana sayfada kilitli görünmemelidir."""
+    with app.app_context():
+        n2 = Note(
+            title='Kilitli Kalacak Not',
+            university='Selçuk Üniversitesi',
+            faculty='Teknoloji Fakültesi',
+            department='Bilgisayar Mühendisliği',
+            course_code='BIL299',
+            course_name='SİSTEM PROGRAMLAMA',
+            class_level=3,
+            exam_type='Vize',
+            file_path='test_bil101.pdf',
+            is_approved=True,
+        )
+        db.session.add(n2)
+        db.session.commit()
+        n2_id = n2.id
+
+    _register_user(client, username='kilit_kontrol')
+    pdf = _make_valid_pdf_bytes(pages=1)
+    up = client.post('/api/upload', data={
+        'title': 'Benim Paylaştığım Onaylı Not',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf), 'benim.pdf')
+    }, content_type='multipart/form-data').get_json()
+    own_id = up['note_id']
+
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f'/admin/notes/{own_id}/approve')
+
+    # Not #1'i indirerek kilidini aç, ardından kalan 4 krediyi sıfırla
+    assert client.get('/download/1').status_code == 200
+    with app.app_context():
+        u = User.query.filter_by(username='kilit_kontrol').first()
+        u.download_credits = 0
+        db.session.commit()
+
+    home = client.get('/?view=list').data.decode('utf-8')
+    # Not #1 (açılmış) ve own_id (kendi notu) -> fa-download; n2_id -> fa-lock
+    assert f'/download/1' in home
+    part_1 = home.split('href="/download/1"', 1)[1].split('</a>', 1)[0]
+    part_own = home.split(f'href="/download/{own_id}"', 1)[1].split('</a>', 1)[0]
+    part_2 = home.split(f'href="/download/{n2_id}"', 1)[1].split('</a>', 1)[0]
+    assert 'fa-download' in part_1
+    assert 'fa-download' in part_own
+    assert 'fa-lock' in part_2
+
+
+def test_init_db_reset_seeds_academic_catalog(client):
+    """init_database(reset=True) veritabanını sıfırladıktan sonra akademik kataloğu yeniden yüklemelidir."""
+    from init_db import init_database
+    with app.app_context():
+        init_database(reset=True)
+        assert University.query.filter_by(name='Selçuk Üniversitesi').first() is not None
+        assert Faculty.query.count() == 24
+        assert Department.query.count() >= 100
+
+
+def test_moderator_dashboard_with_partial_scope_and_comment_moderation(client):
+    """mod_department=None olan alt moderatör paneli açabilmeli ve kendi kapsamındaki yorumları silebilmelidir."""
+    with app.app_context():
+        c = Comment(note_id=1, author_name='Öğrenci X', content='Deneme yorum içeriği')
+        db.session.add(c)
+        db.session.commit()
+        cid = c.id
+
+    _register_user(client, username='tek_mod', faculty='Teknoloji Fakültesi', department='Bilgisayar Mühendisliği')
+    with app.app_context():
+        uid = User.query.filter_by(username='tek_mod').first().id
+
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f'/admin/users/{uid}/role', data={
+        'role': 'moderator',
+        'mod_university': 'Selçuk Üniversitesi',
+        'mod_faculty': 'Teknoloji Fakültesi',
+        'mod_department': '',
+    })
+
+    mod_dash = client.get('/admin')
+    assert mod_dash.status_code == 200
+    assert 'Deneme yorum içeriği'.encode('utf-8') in mod_dash.data
+
+    detail_res = client.get('/not/1')
+    assert detail_res.status_code == 200
+    assert f'/admin/comments/{cid}/delete'.encode('utf-8') in detail_res.data
+
+
+def test_admin_can_view_and_edit_user_credits(client):
+    """Süper yönetici /admin#tab-users üzerinden üye kredilerini görüntüleyip düzenleyebilmelidir."""
+    _register_user(client, username='arkadas1', first_name='Kaan', last_name='Demir')
+    with app.app_context():
+        u = User.query.filter_by(username='arkadas1').first()
+        uid = u.id
+        assert u.download_credits == 0
+
+    # Normal öğrenci veya moderatör kredi değiştirememeli
+    unauth_res = client.post(f'/admin/users/{uid}/credits', data={'mode': 'set', 'credits': '50'}, follow_redirects=False)
+    assert unauth_res.status_code == 302
+    assert '/admin/login' in unauth_res.headers['Location']
+    with app.app_context():
+        assert db.session.get(User, uid).download_credits == 0
+
+    # Süper admin girişi -> panelde üye kredisi ve düzenleme formu görünmeli
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    dash = admin_c.get('/admin')
+    assert dash.status_code == 200
+    assert f'/admin/users/{uid}/credits'.encode('utf-8') in dash.data
+    assert b'@arkadas1' in dash.data
+
+    # 1. Tek tıkla +5 kredi ekle
+    add_res = admin_c.post(f'/admin/users/{uid}/credits', data={'mode': 'add', 'delta': '5'}, follow_redirects=False)
+    assert add_res.status_code == 302
+    assert '#tab-users' in add_res.headers['Location']
+    with app.app_context():
+        u = db.session.get(User, uid)
+        assert u.download_credits == 5
+        assert CreditTransaction.query.filter_by(user_id=uid, delta=5).count() == 1
+        assert Notification.query.filter_by(user_id=uid).count() == 1
+
+    # Arkadaş artık not indirebilmeli
+    assert client.get('/download/1').status_code == 200
+
+    # 2. Yönetici doğrudan bakiyeyi 25'e ayarlayabilmeli
+    set_res = admin_c.post(f'/admin/users/{uid}/credits', data={'mode': 'set', 'credits': '25'}, follow_redirects=False)
+    assert set_res.status_code == 302
+    with app.app_context():
+        u = db.session.get(User, uid)
+        assert u.download_credits == 25

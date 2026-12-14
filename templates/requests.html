@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Not İstek Panosu • Selçuk Üniversitesi Teknoloji Fakültesi{% endblock %}
+{% block title %}Not İstek Panosu • Açık Not Havuzu{% endblock %}
 
 {% block content %}
 <section class="py-5">
@@ -32,19 +32,28 @@
         <!-- FİLTRE ÇUBUĞU -->
         <div class="filter-panel">
             <form method="GET" action="{{ url_for('requests_page') }}" id="requestFilterForm">
-                <div class="row g-3 align-items-center">
-                    <div class="col-lg-3 col-md-6">
-                        <select name="department" class="form-select filter-select" aria-label="Bölüm">
-                            <option value="">Tüm Bölümler</option>
-                            {% for dept_key, dept_name in departments.items() %}
-                            <option value="{{ dept_name }}" {% if current_department == dept_name or current_department == dept_key %}selected{% endif %}>{{ dept_name }}</option>
-                            {% endfor %}
+                <div class="row g-3 align-items-center mb-3">
+                    <div class="col-lg-4 col-md-4">
+                        <select name="university" id="reqFilterUniversity" class="form-select filter-select" aria-label="Üniversite">
+                            <option value="">Tüm Üniversiteler</option>
                         </select>
                     </div>
-                    <div class="col-lg-3 col-md-6">
+                    <div class="col-lg-4 col-md-4">
+                        <select name="faculty" id="reqFilterFaculty" class="form-select filter-select" aria-label="Fakülte">
+                            <option value="">Tüm Fakülteler</option>
+                        </select>
+                    </div>
+                    <div class="col-lg-4 col-md-4">
+                        <select name="department" id="reqFilterDepartment" class="form-select filter-select" aria-label="Bölüm">
+                            <option value="">Tüm Bölümler</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="row g-3 align-items-center">
+                    <div class="col-lg-5 col-md-12">
                         <div class="search-input-wrapper">
                             <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                            <input type="text" name="q" class="form-control form-control-search" placeholder="Ders adı, kodu veya konu ara..." value="{{ current_search }}" autocomplete="off">
+                            <input type="text" name="q" class="form-control form-control-search" placeholder="Ders adı, kodu, fakülte veya konu ara..." value="{{ current_search }}" autocomplete="off">
                         </div>
                     </div>
                     <div class="col-lg-2 col-md-4 col-sm-6">
@@ -54,6 +63,8 @@
                             <option value="2" {% if current_class == '2' %}selected{% endif %}>2. Sınıf</option>
                             <option value="3" {% if current_class == '3' %}selected{% endif %}>3. Sınıf</option>
                             <option value="4" {% if current_class == '4' %}selected{% endif %}>4. Sınıf</option>
+                            <option value="5" {% if current_class == '5' %}selected{% endif %}>5. Sınıf</option>
+                            <option value="6" {% if current_class == '6' %}selected{% endif %}>6. Sınıf</option>
                         </select>
                     </div>
                     <div class="col-lg-2 col-md-4 col-sm-6">
@@ -63,7 +74,7 @@
                             <option value="all" {% if current_status == 'all' %}selected{% endif %}>Tümü</option>
                         </select>
                     </div>
-                    <div class="col-lg-2 col-md-4 col-sm-12 d-flex gap-2">
+                    <div class="col-lg-3 col-md-4 col-sm-12 d-flex gap-2">
                         <select name="sort" class="form-select filter-select" aria-label="Sıralama">
                             <option value="popular" {% if current_sort == 'popular' %}selected{% endif %}>Popüler</option>
                             <option value="newest" {% if current_sort == 'newest' %}selected{% endif %}>En Yeni</option>
@@ -107,7 +118,10 @@
                             <i class="fa-solid fa-book-open text-teal me-1"></i>
                             <span>{{ req.course_name }}</span>
                         </div>
-                        <span class="badge bg-light text-secondary border small" style="font-size: 0.72rem;">{{ req.department }}</span>
+                        <span class="badge bg-light text-secondary border small" style="font-size: 0.72rem;" title="{{ req.university }} • {{ req.faculty }}">{{ req.department }}</span>
+                    </div>
+                    <div class="text-muted mb-1" style="font-size: 0.74rem;">
+                        <i class="fa-solid fa-university me-1 text-teal"></i>{{ req.university }} • {{ req.faculty }}
                     </div>
 
                     {% if req.description %}
@@ -139,7 +153,7 @@
                             </a>
                             {% endif %}
 
-                            {% if is_admin %}
+                            {% if can_moderate_item(req.university, req.faculty, req.department) %}
                             <form method="POST" action="{{ url_for('admin_delete_request', id=req.id) }}" class="d-inline" onsubmit="return confirm('Bu not isteğini silmek istediğinize emin misiniz?');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="next" value="{{ url_for('requests_page') }}">
@@ -184,13 +198,24 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <div class="modal-body p-4">
                     <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="reqUniversitySelect" class="form-label fw-bold small text-dark">Üniversite *</label>
+                            <select class="form-select filter-select" id="reqUniversitySelect" name="university" required>
+                                <option value="" disabled selected>Üniversite Seçiniz</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="reqFacultySelect" class="form-label fw-bold small text-dark">Fakülte *</label>
+                            <select class="form-select filter-select" id="reqFacultySelect" name="faculty" required>
+                                <option value="" disabled selected>Fakülte Seçiniz</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="row g-3 mb-3">
                         <div class="col-md-5">
                             <label for="reqDepartmentSelect" class="form-label fw-bold small text-dark">Bölüm *</label>
                             <select class="form-select filter-select" id="reqDepartmentSelect" name="department" required>
                                 <option value="" disabled selected>Bölüm Seçiniz</option>
-                                {% for _, dept_name in departments.items() %}
-                                <option value="{{ dept_name }}">{{ dept_name }}</option>
-                                {% endfor %}
                             </select>
                         </div>
                         <div class="col-md-7">
@@ -243,6 +268,8 @@
                                 <option value="2">2. Sınıf</option>
                                 <option value="3">3. Sınıf</option>
                                 <option value="4">4. Sınıf</option>
+                                <option value="5">5. Sınıf</option>
+                                <option value="6">6. Sınıf</option>
                             </select>
                         </div>
                         <div class="col-md-4">
@@ -255,7 +282,7 @@
                         </div>
                         <div class="col-md-4">
                             <label for="req_author" class="form-label fw-bold small text-dark">Rumuz (İsteğe Bağlı)</label>
-                            <input type="text" class="form-control filter-select" id="req_author" name="requester_name" placeholder="Anonim Öğrenci" maxlength="80">
+                            <input type="text" class="form-control filter-select" id="req_author" name="requester_name" value="{{ current_user.full_name if current_user else '' }}" placeholder="Anonim Öğrenci" maxlength="80">
                         </div>
                     </div>
 
@@ -283,11 +310,41 @@
 
 {% block extra_scripts %}
 <script>
+const reqCatalog = {{ academic_catalog | tojson | safe }};
 const reqFacultyCourses = {{ faculty_courses | tojson | safe }};
 document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initAcademicCascade === 'function') {
+        initAcademicCascade({
+            catalog: reqCatalog,
+            uniSelectId: 'reqFilterUniversity',
+            facSelectId: 'reqFilterFaculty',
+            deptSelectId: 'reqFilterDepartment',
+            allowAllOption: true,
+            allUniLabel: 'Tüm Üniversiteler',
+            allFacLabel: 'Tüm Fakülteler',
+            allDeptLabel: 'Tüm Bölümler',
+            initialUniversity: {{ current_university | tojson | safe }},
+            initialFaculty: {{ current_faculty | tojson | safe }},
+            initialDepartment: {{ current_department | tojson | safe }},
+        });
+
+        initAcademicCascade({
+            catalog: reqCatalog,
+            uniSelectId: 'reqUniversitySelect',
+            facSelectId: 'reqFacultySelect',
+            deptSelectId: 'reqDepartmentSelect',
+            allowAllOption: false,
+            initialUniversity: {{ (current_user.university if current_user else 'Selçuk Üniversitesi') | tojson | safe }},
+            initialFaculty: {{ (current_user.faculty if current_user else 'Teknoloji Fakültesi') | tojson | safe }},
+            initialDepartment: {{ (current_user.department if current_user else '') | tojson | safe }},
+        });
+    }
+
     if (typeof initSearchableCoursePicker === 'function') {
         initSearchableCoursePicker({
             facultyCourses: reqFacultyCourses,
+            uniSelectId: 'reqUniversitySelect',
+            facSelectId: 'reqFacultySelect',
             deptSelectId: 'reqDepartmentSelect',
             searchInputId: 'reqCourseSearchInput',
             toggleBtnId: 'reqCourseToggleBtn',
@@ -304,9 +361,24 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    document.getElementById('requestFilterForm')?.querySelectorAll('select').forEach(sel => {
-        sel.addEventListener('change', () => document.getElementById('requestFilterForm').submit());
-    });
+    const reqFilterForm = document.getElementById('requestFilterForm');
+    if (reqFilterForm) {
+        const uSel = document.getElementById('reqFilterUniversity');
+        const fSel = document.getElementById('reqFilterFaculty');
+        const dSel = document.getElementById('reqFilterDepartment');
+        uSel?.addEventListener('change', () => {
+            if (fSel) fSel.value = '';
+            if (dSel) dSel.value = '';
+            reqFilterForm.submit();
+        });
+        fSel?.addEventListener('change', () => {
+            if (dSel) dSel.value = '';
+            reqFilterForm.submit();
+        });
+        reqFilterForm.querySelectorAll('select:not(#reqFilterUniversity):not(#reqFilterFaculty)').forEach(sel => {
+            sel.addEventListener('change', () => reqFilterForm.submit());
+        });
+    }
 });
 </script>
 {% endblock %}

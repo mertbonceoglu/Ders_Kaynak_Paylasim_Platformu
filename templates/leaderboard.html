@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+
+{% block title %}Liderlik Tablosu & Rozetler • Açık Not Havuzu{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+        <!-- ÜST BANNER -->
+        <div class="stats-header-banner p-4 p-md-5 mb-4 shadow-sm">
+            <div class="row align-items-center gy-3">
+                <div class="col-lg-8">
+                    <span class="badge bg-teal text-white px-3 py-2 rounded-pill mb-2 fw-bold">
+                        <i class="fa-solid fa-trophy me-1"></i> Akademik Dayanışma Ligi
+                    </span>
+                    <h1 class="h2 fw-bold mb-2">Üniversite & Fakülte Liderlik Tablosu</h1>
+                    <p class="text-light opacity-75 mb-0">
+                        Onaylı ders notu paylaşarak, beğeni ve indirme alarak katkı puanınızı yükseltin; üniversitenizi ve fakültenizi zirveye taşıyın.
+                    </p>
+                </div>
+                <div class="col-lg-4 text-lg-end">
+                    <a href="{{ url_for('upload_page') }}" class="btn btn-primary-action px-4 py-3 shadow">
+                        <i class="fa-solid fa-cloud-arrow-up me-2"></i> Not Paylaş & Puan Kazan
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- FİLTRE PANELİ -->
+        <div class="filter-panel mb-4">
+            <form method="GET" action="{{ url_for('leaderboard_page') }}" id="leaderboardFilterForm">
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-5">
+                        <select name="university" id="lbUniversity" class="form-select filter-select" aria-label="Üniversite">
+                            <option value="">Tüm Üniversiteler</option>
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <select name="faculty" id="lbFaculty" class="form-select filter-select" aria-label="Fakülte">
+                            <option value="">Tüm Fakülteler</option>
+                        </select>
+                    </div>
+                    <select id="lbDeptDummy" class="d-none"></select>
+                    <div class="col-md-2 d-flex gap-2">
+                        <button type="submit" class="btn btn-primary-action flex-grow-1">
+                            <i class="fa-solid fa-filter me-1"></i> Filtrele
+                        </button>
+                        {% if current_university or current_faculty %}
+                        <a href="{{ url_for('leaderboard_page') }}" class="btn btn-outline-action" title="Filtreleri Temizle">
+                            <i class="fa-solid fa-xmark"></i>
+                        </a>
+                        {% endif %}
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- LİDERLİK SEKMELERİ -->
+        <ul class="nav nav-pills mb-4 gap-2" id="leaderboardTabs" role="tablist">
+            <li class="nav-item" role="presentation">
+                <button class="nav-link active px-3 py-2 rounded-3 fw-semibold" data-bs-toggle="pill" data-bs-target="#lb-students" type="button" role="tab">
+                    <i class="fa-solid fa-user-graduate me-1"></i> Öğrenci Sıralaması ({{ students_board|length }})
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link px-3 py-2 rounded-3 fw-semibold" data-bs-toggle="pill" data-bs-target="#lb-faculties" type="button" role="tab">
+                    <i class="fa-solid fa-landmark me-1"></i> Fakülte Sıralaması ({{ faculties_board|length }})
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button class="nav-link px-3 py-2 rounded-3 fw-semibold" data-bs-toggle="pill" data-bs-target="#lb-universities" type="button" role="tab">
+                    <i class="fa-solid fa-university me-1"></i> Üniversite Sıralaması ({{ universities_board|length }})
+                </button>
+            </li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- ÖĞRENCİ SIRALAMASI -->
+            <div class="tab-pane fade show active" id="lb-students" role="tabpanel">
+                {% if students_board %}
+                <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small text-secondary">
+                                <tr>
+                                    <th style="width: 70px;">Sıra</th>
+                                    <th>Öğrenci & Rozetler</th>
+                                    <th>Üniversite / Fakülte / Bölüm</th>
+                                    <th class="text-center">Onaylı Not</th>
+                                    <th class="text-center">İndirme</th>
+                                    <th class="text-end">Katkı Puanı</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for row in students_board %}
+                                <tr>
+                                    <td>
+                                        <span class="lb-rank lb-rank-{{ loop.index if loop.index <= 3 else 'other' }}">
+                                            {% if loop.index == 1 %}<i class="fa-solid fa-crown"></i>{% else %}#{{ loop.index }}{% endif %}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="fw-bold text-dark">{{ row.user.full_name }}</div>
+                                        <div class="small text-muted font-monospace mb-1">@{{ row.user.username }}</div>
+                                        {% if row.badges %}
+                                        <div class="d-flex flex-wrap gap-1">
+                                            {% for b in row.badges %}
+                                            <span class="user-badge-pill badge-{{ b.color }}" title="{{ b.desc }}">
+                                                <i class="fa-solid {{ b.icon }} me-1"></i>{{ b.name }}
+                                            </span>
+                                            {% endfor %}
+                                        </div>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <div class="small fw-semibold text-dark">{{ row.user.university }}</div>
+                                        <div class="small text-teal">{{ row.user.faculty }}</div>
+                                        <div class="small text-muted">{{ row.user.department }}</div>
+                                    </td>
+                                    <td class="text-center fw-bold">{{ row.approved_notes }}</td>
+                                    <td class="text-center text-muted">{{ row.total_downloads }}</td>
+                                    <td class="text-end">
+                                        <span class="badge bg-teal fs-6 px-3 py-1 font-monospace">{{ row.contribution_score }}</span>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {% else %}
+                <div class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
+                    <p class="text-muted mb-0">Bu filtre için henüz sıralamaya giren öğrenci bulunmuyor.</p>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- FAKÜLTE SIRALAMASI -->
+            <div class="tab-pane fade" id="lb-faculties" role="tabpanel">
+                {% if faculties_board %}
+                <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small text-secondary">
+                                <tr>
+                                    <th style="width: 70px;">Sıra</th>
+                                    <th>Üniversite & Fakülte</th>
+                                    <th class="text-center">Onaylı Not</th>
+                                    <th class="text-center">Toplam İndirme</th>
+                                    <th class="text-center">Faydalı Oyu</th>
+                                    <th class="text-end">Fakülte Puanı</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for frow in faculties_board %}
+                                <tr>
+                                    <td><span class="lb-rank lb-rank-{{ loop.index if loop.index <= 3 else 'other' }}">#{{ loop.index }}</span></td>
+                                    <td>
+                                        <div class="fw-bold text-dark">{{ frow.faculty }}</div>
+                                        <div class="small text-muted">{{ frow.university }}</div>
+                                    </td>
+                                    <td class="text-center fw-bold">{{ frow.note_count }}</td>
+                                    <td class="text-center text-muted">{{ frow.downloads }}</td>
+                                    <td class="text-center text-muted">{{ frow.upvotes }}</td>
+                                    <td class="text-end"><span class="badge bg-teal fs-6 px-3 py-1 font-monospace">{{ frow.score }}</span></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {% else %}
+                <div class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
+                    <p class="text-muted mb-0">Henüz fakülte verisi bulunmuyor.</p>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- ÜNİVERSİTE SIRALAMASI -->
+            <div class="tab-pane fade" id="lb-universities" role="tabpanel">
+                {% if universities_board %}
+                <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light small text-secondary">
+                                <tr>
+                                    <th style="width: 70px;">Sıra</th>
+                                    <th>Üniversite</th>
+                                    <th class="text-center">Onaylı Not</th>
+                                    <th class="text-center">Toplam İndirme</th>
+                                    <th class="text-center">Faydalı Oyu</th>
+                                    <th class="text-end">Üniversite Puanı</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for urow in universities_board %}
+                                <tr>
+                                    <td><span class="lb-rank lb-rank-{{ loop.index if loop.index <= 3 else 'other' }}">#{{ loop.index }}</span></td>
+                                    <td><div class="fw-bold text-dark">{{ urow.university }}</div></td>
+                                    <td class="text-center fw-bold">{{ urow.note_count }}</td>
+                                    <td class="text-center text-muted">{{ urow.downloads }}</td>
+                                    <td class="text-center text-muted">{{ urow.upvotes }}</td>
+                                    <td class="text-end"><span class="badge bg-teal fs-6 px-3 py-1 font-monospace">{{ urow.score }}</span></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                {% else %}
+                <div class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
+                    <p class="text-muted mb-0">Henüz üniversite verisi bulunmuyor.</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const lbCatalog = {{ academic_catalog | tojson | safe }};
+document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initAcademicCascade === 'function') {
+        initAcademicCascade({
+            catalog: lbCatalog,
+            uniSelectId: 'lbUniversity',
+            facSelectId: 'lbFaculty',
+            deptSelectId: 'lbDeptDummy',
+            allowAllOption: true,
+            allUniLabel: 'Tüm Üniversiteler',
+            allFacLabel: 'Tüm Fakülteler',
+            initialUniversity: {{ current_university | tojson | safe }},
+            initialFaculty: {{ current_faculty | tojson | safe }},
+        });
+    }
+    const lbForm = document.getElementById('leaderboardFilterForm');
+    const lbUni = document.getElementById('lbUniversity');
+    const lbFac = document.getElementById('lbFaculty');
+    if (lbForm && lbUni && lbFac) {
+        lbUni.addEventListener('change', () => {
+            lbFac.value = '';
+            lbForm.submit();
+        });
+        lbFac.addEventListener('change', () => lbForm.submit());
+    }
+});
+</script>
+{% endblock %}

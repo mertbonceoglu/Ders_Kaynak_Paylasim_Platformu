@@ -7,10 +7,19 @@
     <!-- BAŞLIK & ÜST BİLGİ -->
     <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4 pb-3 border-bottom">
         <div>
-            <div class="d-flex align-items-center gap-2 mb-1">
+            <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                {% if is_admin %}
                 <span class="badge bg-dark px-3 py-2 fs-6">
-                    <i class="fa-solid fa-shield-halved text-warning me-1"></i> Moderatör & Admin Paneli
+                    <i class="fa-solid fa-shield-halved text-warning me-1"></i> Süper Yönetici Paneli
                 </span>
+                {% else %}
+                <span class="badge bg-info text-dark px-3 py-2 fs-6">
+                    <i class="fa-solid fa-user-shield me-1"></i> Alt Moderatör Paneli
+                </span>
+                {% if mod_scope_label %}
+                <span class="badge bg-teal px-3 py-2">{{ mod_scope_label }}</span>
+                {% endif %}
+                {% endif %}
             </div>
             <h2 class="fw-bold text-dark mb-0">İçerik Onay ve Denetim Merkezi</h2>
             <p class="text-muted small mb-0 mt-1">PDF içeriklerini siteden indirmeden baştan sona inceleyin, bilgilerini düzenleyin, onaylayın veya denetleyin.</p>
@@ -19,9 +28,11 @@
             <a href="{{ url_for('index') }}" class="btn btn-outline-action">
                 <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> Siteye Git
             </a>
+            {% if is_admin %}
             <a href="{{ url_for('admin_logout') }}" class="btn btn-outline-danger">
                 <i class="fa-solid fa-arrow-right-from-bracket me-1"></i> Çıkış Yap
             </a>
+            {% endif %}
         </div>
     </div>
 
@@ -116,6 +127,28 @@
                 <span class="badge bg-secondary ms-1">{{ requests_count }}</span>
             </button>
         </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link px-3 py-2 rounded-3 fw-semibold" id="courses-tab" data-bs-toggle="pill" data-bs-target="#tab-courses" type="button" role="tab">
+                <i class="fa-solid fa-book-bookmark me-1"></i> Ders Havuzu & Öneriler
+                {% if pending_courses_count > 0 %}
+                <span class="badge bg-warning text-dark ms-1">{{ pending_courses_count }}</span>
+                {% endif %}
+            </button>
+        </li>
+        {% if is_admin %}
+        <li class="nav-item" role="presentation">
+            <button class="nav-link px-3 py-2 rounded-3 fw-semibold" id="catalog-tab" data-bs-toggle="pill" data-bs-target="#tab-catalog" type="button" role="tab">
+                <i class="fa-solid fa-university me-1"></i> Üniversiteler & Fakülteler
+                <span class="badge bg-teal ms-1">{{ universities_count }}</span>
+            </button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link px-3 py-2 rounded-3 fw-semibold" id="users-tab" data-bs-toggle="pill" data-bs-target="#tab-users" type="button" role="tab">
+                <i class="fa-solid fa-users me-1"></i> Kayıtlı Öğrenciler
+                <span class="badge bg-secondary ms-1">{{ users_count }}</span>
+            </button>
+        </li>
+        {% endif %}
     </ul>
 
     <!-- SEKME İÇERİKLERİ -->
@@ -144,6 +177,10 @@
                                         <div class="fw-bold text-dark">{{ note.course_code }}</div>
                                         <div class="small text-muted">{{ note.course_name }}</div>
                                         <div class="small text-teal">{{ note.department }}</div>
+                                        <div class="text-muted" style="font-size: 0.72rem;">{{ note.university }} • {{ note.faculty }}</div>
+                                        {% if note.uploader %}
+                                        <div class="text-muted" style="font-size: 0.72rem;"><i class="fa-regular fa-user me-1"></i>{{ note.uploader.full_name }} (@{{ note.uploader.username }})</div>
+                                        {% endif %}
                                         <span class="badge {{ note.badge_class_for_level }} small mt-1">{{ note.class_level }}. Sınıf</span>
                                         <span class="badge {{ note.badge_class_for_exam }} small mt-1">{{ note.exam_type }}</span>
                                     </td>
@@ -171,12 +208,12 @@
                                                     data-file-count="{{ note.file_count }}"
                                                     data-admin-mode="1"
                                                     data-is-approved="0"
-                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
+                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "university": note.university, "faculty": note.faculty, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
                                                     title="PDF İçeriğini Tam İncele">
                                                 <i class="fa-solid fa-eye me-1"></i> İncele
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-primary btn-admin-edit"
-                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
+                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "university": note.university, "faculty": note.faculty, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
                                                     title="Düzenle">
                                                 <i class="fa-solid fa-pen-to-square"></i>
                                             </button>
@@ -235,6 +272,7 @@
                                         <div class="fw-bold text-dark">{{ note.course_code }}</div>
                                         <div class="small text-muted">{{ note.course_name }}</div>
                                         <div class="small text-teal">{{ note.department }}</div>
+                                        <div class="text-muted" style="font-size: 0.72rem;">{{ note.university }} • {{ note.faculty }}</div>
                                         <span class="badge {{ note.badge_class_for_level }} small mt-1">{{ note.class_level }}. Sınıf</span>
                                         <span class="badge {{ note.badge_class_for_exam }} small mt-1">{{ note.exam_type }}</span>
                                     </td>
@@ -260,12 +298,12 @@
                                                     data-file-count="{{ note.file_count }}"
                                                     data-admin-mode="1"
                                                     data-is-approved="1"
-                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
+                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "university": note.university, "faculty": note.faculty, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
                                                     title="Tam PDF İncele">
                                                 <i class="fa-solid fa-eye"></i>
                                             </button>
                                             <button type="button" class="btn btn-sm btn-outline-primary btn-admin-edit"
-                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
+                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "university": note.university, "faculty": note.faculty, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
                                                     title="Düzenle">
                                                 <i class="fa-solid fa-pen-to-square"></i>
                                             </button>
@@ -353,8 +391,14 @@
                                                     data-file-count="{{ note.file_count }}"
                                                     data-admin-mode="1"
                                                     data-is-approved="{{ 1 if note.is_approved else 0 }}"
+                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "university": note.university, "faculty": note.faculty, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
                                                     title="Önizle">
                                                 <i class="fa-solid fa-eye"></i>
+                                            </button>
+                                            <button type="button" class="btn btn-sm btn-outline-primary btn-admin-edit"
+                                                    data-note-payload='{{ {"id": note.id, "title": note.title, "university": note.university, "faculty": note.faculty, "department": note.department, "course_code": note.course_code, "course_name": note.course_name, "class_level": note.class_level, "exam_type": note.exam_type, "description": note.description or "", "is_approved": note.is_approved}|tojson }}'
+                                                    title="Düzenle">
+                                                <i class="fa-solid fa-pen-to-square"></i>
                                             </button>
                                             <form method="POST" action="{{ url_for('admin_clear_reports', id=note.id) }}" class="d-inline" onsubmit="return confirm('Bu notun şikayet bildirimlerini sıfırlamak istediğinize emin misiniz?');">
                                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -515,8 +559,473 @@
                 </div>
             {% endif %}
         </div>
+
+        <!-- 6. DERS HAVUZU & ÖĞRENCİ DERS ÖNERİLERİ -->
+        <div class="tab-pane fade" id="tab-courses" role="tabpanel">
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                        <h5 class="fw-bold text-dark mb-3">
+                            <i class="fa-solid fa-book-medical text-teal me-2"></i>Ders Havuzuna Ders Ekle
+                        </h5>
+                        <form method="POST" action="{{ url_for('admin_add_course') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <div class="mb-2">
+                                <label for="courseAddUni" class="form-label small fw-bold">Üniversite *</label>
+                                <select class="form-select form-select-sm" id="courseAddUni" name="university" required></select>
+                            </div>
+                            <div class="mb-2">
+                                <label for="courseAddFac" class="form-label small fw-bold">Fakülte *</label>
+                                <select class="form-select form-select-sm" id="courseAddFac" name="faculty" required></select>
+                            </div>
+                            <div class="mb-2">
+                                <label for="courseAddDept" class="form-label small fw-bold">Bölüm *</label>
+                                <select class="form-select form-select-sm" id="courseAddDept" name="department" required></select>
+                            </div>
+                            <div class="row g-2 mb-2">
+                                <div class="col-6">
+                                    <label for="courseAddCode" class="form-label small fw-bold">Ders Kodu</label>
+                                    <input type="text" class="form-control form-control-sm" id="courseAddCode" name="code" placeholder="Örn: HUK101">
+                                </div>
+                                <div class="col-6">
+                                    <label for="courseAddClass" class="form-label small fw-bold">Sınıf *</label>
+                                    <select class="form-select form-select-sm" id="courseAddClass" name="class_level" required>
+                                        <option value="1">1. Sınıf</option>
+                                        <option value="2">2. Sınıf</option>
+                                        <option value="3">3. Sınıf</option>
+                                        <option value="4">4. Sınıf</option>
+                                        <option value="5">5. Sınıf</option>
+                                        <option value="6">6. Sınıf</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="courseAddName" class="form-label small fw-bold">Ders Adı *</label>
+                                <input type="text" class="form-control form-control-sm" id="courseAddName" name="name" placeholder="Örn: ANAYASA HUKUKU" required>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-primary-action w-100 py-2">
+                                <i class="fa-solid fa-plus me-1"></i> Dersi Havuza Ekle
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <div class="col-lg-8 d-flex flex-column gap-4">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                        <h5 class="fw-bold text-dark mb-3">
+                            <i class="fa-solid fa-hourglass-half text-warning me-2"></i>Onay Bekleyen Ders Önerileri ({{ pending_courses|length }})
+                        </h5>
+                        {% if pending_courses %}
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light small">
+                                    <tr>
+                                        <th>Bölüm / Fakülte</th>
+                                        <th>Kod & Ders Adı</th>
+                                        <th>Sınıf</th>
+                                        <th class="text-end">İşlem</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for c in pending_courses %}
+                                    <tr>
+                                        <td>
+                                            <div class="small fw-semibold text-dark">{{ c.department }}</div>
+                                            <div class="text-muted" style="font-size: 0.72rem;">{{ c.university }} • {{ c.faculty }}</div>
+                                        </td>
+                                        <td>
+                                            <span class="course-code-tag py-0 px-2 small">{{ c.code }}</span>
+                                            <span class="fw-semibold small text-dark ms-1">{{ c.name }}</span>
+                                        </td>
+                                        <td class="small">{{ c.class_level }}. Sınıf</td>
+                                        <td class="text-end">
+                                            <form method="POST" action="{{ url_for('admin_approve_course', id=c.id) }}" class="d-inline">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                <button type="submit" class="btn btn-sm btn-success py-0 px-2" title="Onayla">
+                                                    <i class="fa-solid fa-check"></i>
+                                                </button>
+                                            </form>
+                                            <form method="POST" action="{{ url_for('admin_delete_course', id=c.id) }}" class="d-inline" onsubmit="return confirm('Bu ders önerisini silmek istediğinize emin misiniz?');">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Sil">
+                                                    <i class="fa-solid fa-trash-can"></i>
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <p class="small text-muted mb-0">Onay bekleyen öğrenci ders önerisi bulunmuyor.</p>
+                        {% endif %}
+                    </div>
+
+                    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                        <h5 class="fw-bold text-dark mb-3">
+                            <i class="fa-solid fa-check-double text-teal me-2"></i>Topluluk Ders Havuzu ({{ approved_courses|length }})
+                        </h5>
+                        {% if approved_courses %}
+                        <div class="table-responsive" style="max-height: 320px; overflow-y: auto;">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light small">
+                                    <tr>
+                                        <th>Bölüm</th>
+                                        <th>Ders</th>
+                                        <th>Sınıf</th>
+                                        <th class="text-end">Sil</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for c in approved_courses %}
+                                    <tr>
+                                        <td class="small">{{ c.department }} <span class="text-muted">({{ c.faculty }})</span></td>
+                                        <td class="small"><span class="font-monospace fw-bold">{{ c.code }}</span> - {{ c.name }}</td>
+                                        <td class="small">{{ c.class_level }}. Sınıf</td>
+                                        <td class="text-end">
+                                            <form method="POST" action="{{ url_for('admin_delete_course', id=c.id) }}" class="d-inline" onsubmit="return confirm('Bu dersi havuzdan silmek istediğinize emin misiniz?');">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">
+                                                    <i class="fa-solid fa-trash-can"></i>
+                                                </button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <p class="small text-muted mb-0">Henüz topluluk tarafından eklenen onaylı ders yok (Bologna dersleri otomatik aktiftir).</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if is_admin %}
+        <!-- 7. ÜNİVERSİTE, FAKÜLTE VE BÖLÜM YÖNETİMİ -->
+        <div class="tab-pane fade" id="tab-catalog" role="tabpanel">
+            <div class="row g-3 mb-4">
+                <!-- Yeni Üniversite Ekle -->
+                <div class="col-lg-4">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+                        <h5 class="fw-bold text-dark mb-3">
+                            <i class="fa-solid fa-university text-teal me-2"></i>Yeni Üniversite Ekle
+                        </h5>
+                        <form method="POST" action="{{ url_for('admin_add_university') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <div class="mb-2">
+                                <label for="addUniName" class="form-label small fw-bold">Üniversite Adı *</label>
+                                <input type="text" class="form-control form-control-sm" id="addUniName" name="name" placeholder="Örn: Necmettin Erbakan Üniversitesi" required>
+                            </div>
+                            <div class="row g-2 mb-3">
+                                <div class="col-7">
+                                    <label for="addUniCity" class="form-label small fw-bold">Şehir</label>
+                                    <input type="text" class="form-control form-control-sm" id="addUniCity" name="city" placeholder="Örn: Konya">
+                                </div>
+                                <div class="col-5">
+                                    <label for="addUniShort" class="form-label small fw-bold">Kısa Ad</label>
+                                    <input type="text" class="form-control form-control-sm" id="addUniShort" name="short_name" placeholder="Örn: NEÜ">
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-primary-action w-100 py-2">
+                                <i class="fa-solid fa-plus me-1"></i> Üniversite Ekle
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Yeni Fakülte Ekle -->
+                <div class="col-lg-4">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+                        <h5 class="fw-bold text-dark mb-3">
+                            <i class="fa-solid fa-landmark text-teal me-2"></i>Fakülte Ekle
+                        </h5>
+                        <form method="POST" action="{{ url_for('admin_add_faculty') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <div class="mb-2">
+                                <label for="addFacUni" class="form-label small fw-bold">Üniversite *</label>
+                                <select class="form-select form-select-sm" id="addFacUni" name="university_id" required>
+                                    {% for uni in academic_catalog %}
+                                    <option value="{{ uni.id }}">{{ uni.name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label for="addFacName" class="form-label small fw-bold">Fakülte Adı *</label>
+                                <input type="text" class="form-control form-control-sm" id="addFacName" name="name" placeholder="Örn: Mühendislik Fakültesi" required>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-primary-action w-100 py-2">
+                                <i class="fa-solid fa-plus me-1"></i> Fakülte Ekle
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Yeni Bölüm Ekle -->
+                <div class="col-lg-4">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100">
+                        <h5 class="fw-bold text-dark mb-3">
+                            <i class="fa-solid fa-building-columns text-teal me-2"></i>Bölüm Ekle
+                        </h5>
+                        <form method="POST" action="{{ url_for('admin_add_department') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <div class="mb-2">
+                                <label for="addDeptUniFilter" class="form-label small fw-bold">Üniversite</label>
+                                <select class="form-select form-select-sm" id="addDeptUniFilter">
+                                    {% for uni in academic_catalog %}
+                                    <option value="{{ uni.id }}">{{ uni.name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <label for="addDeptFacSelect" class="form-label small fw-bold">Fakülte *</label>
+                                <select class="form-select form-select-sm" id="addDeptFacSelect" name="faculty_id" required>
+                                    {% if academic_catalog %}
+                                        {% for fac in academic_catalog[0].faculties %}
+                                        <option value="{{ fac.id }}">{{ fac.name }}</option>
+                                        {% endfor %}
+                                    {% endif %}
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label for="addDeptName" class="form-label small fw-bold">Bölüm Adı *</label>
+                                <input type="text" class="form-control form-control-sm" id="addDeptName" name="name" placeholder="Örn: Yazılım Mühendisliği" required>
+                            </div>
+                            <button type="submit" class="btn btn-sm btn-primary-action w-100 py-2">
+                                <i class="fa-solid fa-plus me-1"></i> Bölüm Ekle
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- MEVCUT ÜNİVERSİTE VE FAKÜLTE AĞACI -->
+            <div class="accordion shadow-sm rounded-4 overflow-hidden" id="catalogAccordion">
+                {% for uni in academic_catalog %}
+                <div class="accordion-item">
+                    <h2 class="accordion-header" id="headingUni{{ uni.id }}">
+                        <button class="accordion-button {% if not loop.first %}collapsed{% endif %} fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#collapseUni{{ uni.id }}">
+                            <i class="fa-solid fa-university text-teal me-2"></i>
+                            <span>{{ uni.name }}</span>
+                            {% if uni.city %}<span class="badge bg-light text-secondary border ms-2">{{ uni.city }}</span>{% endif %}
+                            <span class="badge bg-teal ms-2">{{ uni.faculties|length }} Fakülte</span>
+                        </button>
+                    </h2>
+                    <div id="collapseUni{{ uni.id }}" class="accordion-collapse collapse {% if loop.first %}show{% endif %}" data-bs-parent="#catalogAccordion">
+                        <div class="accordion-body bg-light">
+                            <div class="d-flex justify-content-end mb-3">
+                                {% if academic_catalog|length > 1 %}
+                                <form method="POST" action="{{ url_for('admin_delete_university', id=uni.id) }}" onsubmit="return confirm('{{ uni.name }} ve bağlı tüm fakülte/bölümleri katalogdan silmek istediğinize emin misiniz?');">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                                        <i class="fa-solid fa-trash me-1"></i> Üniversiteyi Sil
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                            {% if uni.faculties %}
+                            <div class="row g-3">
+                                {% for fac in uni.faculties %}
+                                <div class="col-md-6">
+                                    <div class="card border rounded-3 p-3 bg-white h-100">
+                                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2 pb-2 border-bottom">
+                                            <div class="fw-bold small text-dark">
+                                                <i class="fa-solid fa-landmark text-teal me-1"></i>{{ fac.name }}
+                                            </div>
+                                            <form method="POST" action="{{ url_for('admin_delete_faculty', id=fac.id) }}" class="d-inline" onsubmit="return confirm('Bu fakülteyi ve bölümlerini silmek istediğinize emin misiniz?');">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Fakülteyi Sil">
+                                                    <i class="fa-solid fa-trash-can" style="font-size: 0.72rem;"></i>
+                                                </button>
+                                            </form>
+                                        </div>
+                                        {% if fac.departments %}
+                                        <div class="d-flex flex-wrap gap-1">
+                                            {% for dept in fac.departments %}
+                                            <span class="badge bg-light text-dark border d-inline-flex align-items-center gap-1 py-1 px-2">
+                                                <span>{{ dept.name }}</span>
+                                                <form method="POST" action="{{ url_for('admin_delete_department', id=dept.id) }}" class="d-inline m-0" onsubmit="return confirm('{{ dept.name }} bölümünü silmek istediğinize emin misiniz?');">
+                                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                    <button type="submit" class="btn btn-link text-danger p-0 ms-1" style="font-size: 0.72rem; line-height: 1;" title="Bölümü Sil">
+                                                        <i class="fa-solid fa-xmark"></i>
+                                                    </button>
+                                                </form>
+                                            </span>
+                                            {% endfor %}
+                                        </div>
+                                        {% else %}
+                                        <div class="small text-muted">Henüz bölüm eklenmemiş.</div>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <p class="small text-muted mb-0">Bu üniversiteye henüz fakülte eklenmemiş. Yukarıdaki formdan ekleyebilirsiniz.</p>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- 8. KAYITLI ÖĞRENCİLER, KREDİ VE ALT MODERATÖR YÖNETİMİ -->
+        <div class="tab-pane fade" id="tab-users" role="tabpanel">
+            {% if users_list %}
+                <div class="card border-0 shadow-sm rounded-4 overflow-hidden bg-white">
+                    <div class="p-3 border-bottom bg-light d-flex flex-wrap align-items-center justify-content-between gap-2">
+                        <div class="small fw-bold text-dark">
+                            <i class="fa-solid fa-users text-teal me-1"></i> Kayıtlı Üyeler ({{ users_count }})
+                        </div>
+                        <div style="min-width: 240px; max-width: 340px;" class="flex-grow-1">
+                            <input type="text"
+                                   id="adminUserSearchInput"
+                                   class="form-control form-control-sm"
+                                   placeholder="İsim, @kullanıcı_adı veya bölüm ara..."
+                                   autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="adminUsersTable">
+                            <thead class="table-light text-secondary small">
+                                <tr>
+                                    <th style="width: 60px;">ID</th>
+                                    <th>Öğrenci</th>
+                                    <th>Üniversite / Fakülte / Bölüm</th>
+                                    <th style="min-width: 245px;">İndirme Hakkı (Kredi)</th>
+                                    <th class="text-end">Rol &amp; Yetki</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for u in users_list %}
+                                <tr data-user-search="{{ u.full_name }} @{{ u.username }} {{ u.university }} {{ u.faculty }} {{ u.department }}">
+                                    <td><span class="badge bg-light text-dark border">#{{ u.id }}</span></td>
+                                    <td>
+                                        <div class="fw-bold text-dark small">{{ u.full_name }}</div>
+                                        <div class="text-muted font-monospace" style="font-size: 0.75rem;">@{{ u.username }} • {{ u.formatted_birth_date }}</div>
+                                        <div class="text-muted" style="font-size: 0.72rem;">{{ u.uploaded_notes_count }} paylaşılan not</div>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold small text-dark">{{ u.university }}</div>
+                                        <div class="small text-teal">{{ u.faculty }}</div>
+                                        <div class="small text-muted">
+                                            {{ u.department }}
+                                            <span class="badge bg-light text-dark border ms-1">{{ u.class_level_label }}</span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="d-flex align-items-center gap-1 flex-wrap">
+                                            <form method="POST" action="{{ url_for('admin_update_user_credits', id=u.id) }}" class="d-inline-flex align-items-center gap-1">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                <input type="hidden" name="mode" value="set">
+                                                <input type="number"
+                                                       name="credits"
+                                                       value="{{ u.download_credits }}"
+                                                       min="0"
+                                                       max="9999"
+                                                       class="form-control form-control-sm text-center font-monospace fw-bold"
+                                                       style="width: 72px;"
+                                                       aria-label="@{{ u.username }} kredi miktarı">
+                                                <button type="submit" class="btn btn-sm btn-outline-success py-1 px-2" title="Krediyi Kaydet">
+                                                    <i class="fa-solid fa-check"></i>
+                                                </button>
+                                            </form>
+                                            <form method="POST" action="{{ url_for('admin_update_user_credits', id=u.id) }}" class="d-inline">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                <input type="hidden" name="mode" value="add">
+                                                <input type="hidden" name="delta" value="5">
+                                                <button type="submit" class="btn btn-sm btn-teal-soft btn-outline-primary py-1 px-2 fw-semibold" title="Tek Tıkla +5 Hak Ver">
+                                                    +5
+                                                </button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                    <td class="text-end">
+                                        <div class="d-inline-flex align-items-center gap-2 flex-wrap justify-content-end">
+                                            {% if u.is_moderator %}
+                                            <span class="badge bg-info text-dark" title="{{ u.mod_scope_label }}">
+                                                <i class="fa-solid fa-user-shield me-1"></i>Moderatör
+                                            </span>
+                                            {% else %}
+                                            <span class="badge bg-light text-secondary border">Öğrenci</span>
+                                            {% endif %}
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-primary btn-admin-role"
+                                                    data-user-payload='{{ {"id": u.id, "full_name": u.full_name, "username": u.username, "role": u.role, "mod_university": u.mod_university or u.university, "mod_faculty": u.mod_faculty or u.faculty, "mod_department": u.mod_department or ""}|tojson }}'>
+                                                <i class="fa-solid fa-user-gear me-1"></i> Yetki
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            {% else %}
+                <div class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
+                    <p class="text-muted mb-0">Henüz kayıtlı öğrenci hesabı bulunmamaktadır.</p>
+                </div>
+            {% endif %}
+        </div>
+        {% endif %}
     </div>
 </div>
+
+{% if is_admin %}
+<!-- ALT MODERATÖR YETKİ MODALI -->
+<div class="modal fade" id="adminUserRoleModal" tabindex="-1" aria-labelledby="adminUserRoleModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-bottom py-3 px-4">
+                <h5 class="modal-title fw-bold text-dark" id="adminUserRoleModalLabel">
+                    <i class="fa-solid fa-user-shield text-teal me-2"></i>Alt Moderatör Yetkisi Yönet
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+            <form method="POST" action="#" id="adminUserRoleForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">
+                        <strong id="roleModalUserLabel" class="text-dark"></strong> kullanıcısının yetki rolünü ve moderasyon kapsamını belirleyin.
+                    </p>
+                    <div class="mb-3">
+                        <label for="roleSelect" class="form-label small fw-bold">Kullanıcı Rolü *</label>
+                        <select class="form-select filter-select" id="roleSelect" name="role" required>
+                            <option value="student">Standart Öğrenci</option>
+                            <option value="moderator">Alt Moderatör (Fakülte / Bölüm Temsilcisi)</option>
+                        </select>
+                    </div>
+                    <div id="modScopeFields" class="p-3 bg-light rounded-3 border">
+                        <div class="mb-2">
+                            <label for="modUniversity" class="form-label small fw-bold">Yetkili Üniversite *</label>
+                            <select class="form-select form-select-sm" id="modUniversity" name="mod_university"></select>
+                        </div>
+                        <div class="mb-2">
+                            <label for="modFaculty" class="form-label small fw-bold">Yetkili Fakülte *</label>
+                            <select class="form-select form-select-sm" id="modFaculty" name="mod_faculty"></select>
+                        </div>
+                        <div class="mb-0">
+                            <label for="modDepartment" class="form-label small fw-bold">Yetkili Bölüm (Boş = Tüm Fakülte)</label>
+                            <select class="form-select form-select-sm" id="modDepartment" name="mod_department"></select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-3 px-4">
+                    <button type="button" class="btn btn-outline-action" data-bs-dismiss="modal">İptal</button>
+                    <button type="submit" class="btn btn-primary-action px-4">
+                        <i class="fa-solid fa-floppy-disk me-1"></i> Yetkiyi Kaydet
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 
 <!-- ADMIN NOT DÜZENLEME MODALI -->
 <div class="modal fade" id="adminEditNoteModal" tabindex="-1" aria-labelledby="adminEditModalLabel" aria-hidden="true">
@@ -534,12 +1043,18 @@
                 <div class="modal-body p-4">
                     <div class="row g-3 mb-3">
                         <div class="col-md-6">
+                            <label for="editUniversity" class="form-label small fw-bold">Üniversite *</label>
+                            <select class="form-select filter-select" id="editUniversity" name="university" required></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="editFaculty" class="form-label small fw-bold">Fakülte *</label>
+                            <select class="form-select filter-select" id="editFaculty" name="faculty" required></select>
+                        </div>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
                             <label for="editDepartment" class="form-label small fw-bold">Bölüm *</label>
-                            <select class="form-select filter-select" id="editDepartment" name="department" required>
-                                {% for _, dept_name in departments.items() %}
-                                <option value="{{ dept_name }}">{{ dept_name }}</option>
-                                {% endfor %}
-                            </select>
+                            <select class="form-select filter-select" id="editDepartment" name="department" required></select>
                         </div>
                         <div class="col-md-3">
                             <label for="editCourseCode" class="form-label small fw-bold">Ders Kodu *</label>
@@ -552,6 +1067,8 @@
                                 <option value="2">2. Sınıf</option>
                                 <option value="3">3. Sınıf</option>
                                 <option value="4">4. Sınıf</option>
+                                <option value="5">5. Sınıf</option>
+                                <option value="6">6. Sınıf</option>
                             </select>
                         </div>
                     </div>
@@ -591,4 +1108,64 @@
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+window.ADMIN_ACADEMIC_CATALOG = {{ academic_catalog | tojson | safe }};
+document.addEventListener('DOMContentLoaded', () => {
+    const uniFilter = document.getElementById('addDeptUniFilter');
+    const facSelect = document.getElementById('addDeptFacSelect');
+    if (uniFilter && facSelect && Array.isArray(window.ADMIN_ACADEMIC_CATALOG)) {
+        const refreshFaculties = () => {
+            const uni = window.ADMIN_ACADEMIC_CATALOG.find(u => String(u.id) === String(uniFilter.value));
+            facSelect.innerHTML = '';
+            const facs = uni && Array.isArray(uni.faculties) ? uni.faculties : [];
+            if (!facs.length) {
+                const opt = document.createElement('option');
+                opt.value = '';
+                opt.textContent = 'Önce bu üniversiteye fakülte ekleyin';
+                facSelect.appendChild(opt);
+                return;
+            }
+            facs.forEach(f => {
+                const opt = document.createElement('option');
+                opt.value = f.id;
+                opt.textContent = f.name;
+                facSelect.appendChild(opt);
+            });
+        };
+        uniFilter.addEventListener('change', refreshFaculties);
+        refreshFaculties();
+    }
+
+    if (typeof initAcademicCascade === 'function' && Array.isArray(window.ADMIN_ACADEMIC_CATALOG) && document.getElementById('courseAddUni')) {
+        initAcademicCascade({
+            catalog: window.ADMIN_ACADEMIC_CATALOG,
+            uniSelectId: 'courseAddUni',
+            facSelectId: 'courseAddFac',
+            deptSelectId: 'courseAddDept',
+            allowAllOption: false,
+            initialUniversity: 'Selçuk Üniversitesi',
+            initialFaculty: 'Teknoloji Fakültesi',
+        });
+    }
+
+    const userSearchInput = document.getElementById('adminUserSearchInput');
+    const userTableRows = document.querySelectorAll('#adminUsersTable tbody tr');
+    if (userSearchInput && userTableRows.length) {
+        userSearchInput.addEventListener('input', () => {
+            const q = typeof trFoldJs === 'function'
+                ? trFoldJs(userSearchInput.value)
+                : userSearchInput.value.trim().toLowerCase();
+            userTableRows.forEach(row => {
+                const hay = typeof trFoldJs === 'function'
+                    ? trFoldJs(row.dataset.userSearch || row.textContent)
+                    : (row.dataset.userSearch || row.textContent).toLowerCase();
+                row.style.display = !q || hay.includes(q) ? '' : 'none';
+            });
+        });
+    }
+});
+</script>
 {% endblock %}

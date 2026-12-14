@@ -7,10 +7,13 @@ document.addEventListener('DOMContentLoaded', () => {
     initPendingToast();
     initThemeToggle();
     initVoteButtons();
+    initBookmarkButtons();
     initWantRequestButtons();
     initReportModal();
     initPreviewModal();
     initAdminEditModal();
+    initAdminUserRoleModal();
+    initCourseSuggestionForm();
     initUploadDropzone();
     initFilterLiveSync();
     initFormSubmitGuards();
@@ -399,6 +402,64 @@ async function renderPdfIntoContainer(containerEl, pdfUrl, bundleFiles = null) {
             'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
         const resp = await fetch(activeUrl, { signal, credentials: 'same-origin' });
+        if (resp.status === 401 || resp.status === 403) {
+            let errPayload = {};
+            try {
+                errPayload = await resp.json();
+            } catch (e) {}
+            const isLogin = resp.status === 401 || errPayload.reason === 'login_required';
+            const gateBox = document.createElement('div');
+            gateBox.className = 'd-flex flex-column align-items-center justify-content-center h-100 text-center p-4 text-light';
+
+            const iconWrap = document.createElement('div');
+            iconWrap.className = 'rounded-circle bg-warning bg-opacity-25 text-warning d-inline-flex align-items-center justify-content-center mb-3';
+            iconWrap.style.width = '56px';
+            iconWrap.style.height = '56px';
+            iconWrap.innerHTML = '<i class="fa-solid fa-lock fs-4"></i>';
+
+            const heading = document.createElement('h5');
+            heading.className = 'fw-bold mb-2';
+            heading.textContent = isLogin
+                ? 'Önizleme ve İndirme İçin Giriş Gerekli'
+                : 'İndirme Hakkınız Bulunmuyor';
+
+            const msg = document.createElement('p');
+            msg.className = 'small text-light opacity-75 mb-3';
+            msg.style.maxWidth = '420px';
+            msg.textContent = errPayload.message || (
+                isLogin
+                    ? 'Bu notu tam önizlemek ve indirmek için giriş yapın veya ücretsiz hesap açın.'
+                    : 'Ders notu paylaşarak +5 hak veya notları değerlendirerek +1 hak kazanabilirsiniz.'
+            );
+
+            const btnRow = document.createElement('div');
+            btnRow.className = 'd-flex gap-2 flex-wrap justify-content-center';
+
+            const primaryLink = document.createElement('a');
+            primaryLink.className = 'btn btn-primary-action px-4';
+            primaryLink.href = errPayload.redirect_url || (isLogin ? '/giris' : '/not-yukle');
+            primaryLink.innerHTML = isLogin
+                ? '<i class="fa-solid fa-right-to-bracket me-1"></i> Giriş Yap'
+                : '<i class="fa-solid fa-cloud-arrow-up me-1"></i> Not Paylaş (+5 Hak)';
+            btnRow.appendChild(primaryLink);
+
+            if (isLogin) {
+                const regLink = document.createElement('a');
+                regLink.className = 'btn btn-outline-light px-4';
+                regLink.href = '/kayit';
+                regLink.innerHTML = '<i class="fa-solid fa-user-plus me-1"></i> Kayıt Ol';
+                btnRow.appendChild(regLink);
+            }
+
+            gateBox.appendChild(iconWrap);
+            gateBox.appendChild(heading);
+            gateBox.appendChild(msg);
+            gateBox.appendChild(btnRow);
+
+            containerEl.innerHTML = '';
+            containerEl.appendChild(gateBox);
+            return;
+        }
         if (!resp.ok) {
             throw new Error(`HTTP ${resp.status}`);
         }
@@ -728,7 +789,24 @@ function openAdminEditModal(payload) {
     }
 
     formEl.action = `/admin/notes/${payload.id}/edit`;
-    document.getElementById('editDepartment').value = payload.department || 'Bilgisayar Mühendisliği';
+    if (
+        Array.isArray(window.ADMIN_ACADEMIC_CATALOG) &&
+        document.getElementById('editUniversity') &&
+        document.getElementById('editFaculty')
+    ) {
+        initAcademicCascade({
+            catalog: window.ADMIN_ACADEMIC_CATALOG,
+            uniSelectId: 'editUniversity',
+            facSelectId: 'editFaculty',
+            deptSelectId: 'editDepartment',
+            allowAllOption: false,
+            initialUniversity: payload.university || 'Selçuk Üniversitesi',
+            initialFaculty: payload.faculty || 'Teknoloji Fakültesi',
+            initialDepartment: payload.department || 'Bilgisayar Mühendisliği',
+        });
+    } else {
+        document.getElementById('editDepartment').value = payload.department || 'Bilgisayar Mühendisliği';
+    }
     document.getElementById('editCourseCode').value = payload.course_code || '';
     document.getElementById('editCourseName').value = payload.course_name || '';
     document.getElementById('editClassLevel').value = String(payload.class_level || 1);
@@ -843,13 +921,13 @@ function initSearchableCoursePicker(cfg) {
             return trFoldJs(c.name).includes(foldedFilter) || trFoldJs(c.code).includes(foldedFilter);
         });
 
-        const groups = { 1: [], 2: [], 3: [], 4: [] };
+        const groups = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] };
         filtered.forEach(c => {
             if (groups[c.class_level]) groups[c.class_level].push(c);
         });
 
         let addedCount = 0;
-        for (let lvl = 1; lvl <= 4; lvl++) {
+        for (let lvl = 1; lvl <= 6; lvl++) {
             if (groups[lvl].length === 0) continue;
             const hdr = document.createElement('div');
             hdr.className = 'course-picker-group-hdr';
@@ -893,10 +971,12 @@ function initSearchableCoursePicker(cfg) {
         dropdown.classList.add('show');
     };
 
-    const loadDepartmentCourses = (deptName) => {
+    const loadDepartmentCourses = async (deptName, preserveManual = false) => {
         currentCourses = [];
-        clearCourseSelection();
-        searchInput.value = '';
+        if (!preserveManual) {
+            clearCourseSelection();
+            searchInput.value = '';
+        }
 
         if (!deptName) {
             searchInput.disabled = true;
@@ -905,20 +985,63 @@ function initSearchableCoursePicker(cfg) {
             return;
         }
 
-        for (const data of Object.values(cfg.facultyCourses || {})) {
-            if (data.department_name === deptName && Array.isArray(data.courses)) {
-                currentCourses = [...data.courses].sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
-                break;
+        const uniVal = cfg.uniSelectId ? (document.getElementById(cfg.uniSelectId)?.value || '') : '';
+        const facVal = cfg.facSelectId ? (document.getElementById(cfg.facSelectId)?.value || '') : '';
+
+        try {
+            const params = new URLSearchParams({ department: deptName });
+            if (uniVal) params.set('university', uniVal);
+            if (facVal) params.set('faculty', facVal);
+            const resp = await fetch(`/api/courses?${params.toString()}`, { credentials: 'same-origin' });
+            if (resp.ok) {
+                const json = await resp.json();
+                if (json.success && Array.isArray(json.courses)) {
+                    currentCourses = [...json.courses].sort((a, b) => (a.semester || 1) - (b.semester || 1) || a.code.localeCompare(b.code));
+                }
+            }
+        } catch (e) {}
+
+        if (currentCourses.length === 0) {
+            for (const data of Object.values(cfg.facultyCourses || {})) {
+                if (data.department_name === deptName && Array.isArray(data.courses)) {
+                    if ((!uniVal || uniVal === 'Selçuk Üniversitesi') && (!facVal || facVal === 'Teknoloji Fakültesi')) {
+                        currentCourses = [...data.courses].sort((a, b) => a.semester - b.semester || a.code.localeCompare(b.code));
+                    }
+                    break;
+                }
             }
         }
 
         searchInput.disabled = false;
-        searchInput.placeholder = `${currentCourses.length} ders içinde ara (kod veya ad)...`;
         if (toggleBtn) toggleBtn.disabled = false;
+
+        if (currentCourses.length === 0) {
+            searchInput.placeholder = 'Bu bölüm için ders adını aşağıya manuel giriniz...';
+            if (!preserveManual) {
+                if (autoInfo) autoInfo.style.display = 'none';
+                if (manualFields) manualFields.style.display = 'block';
+                if (manualName) manualName.required = true;
+                if (hiddenCode && !hiddenCode.value) {
+                    hiddenCode.value = (manualCode?.value || '').trim().toUpperCase() || 'GENEL';
+                }
+                if (hiddenName && manualName?.value) {
+                    hiddenName.value = manualName.value.trim();
+                }
+                searchInput.value = '+ Özel Ders Girişi';
+            }
+        } else {
+            searchInput.placeholder = `${currentCourses.length} ders içinde ara (kod veya ad)...`;
+        }
     };
 
     deptSelect.addEventListener('change', () => {
         loadDepartmentCourses(deptSelect.value);
+    });
+
+    document.addEventListener('suk:reload-courses', () => {
+        if (deptSelect.value) {
+            loadDepartmentCourses(deptSelect.value, true);
+        }
     });
 
     searchInput.addEventListener('focus', () => {
@@ -947,19 +1070,163 @@ function initSearchableCoursePicker(cfg) {
         }
     });
 
-    // İstek üzerinden yönlendirme ile geldiyse dersi otomatik seç
+    // İstek üzerinden yönlendirme veya kullanıcı profili ile bölüm ön-seçiliyse dersleri yükle
     if (cfg.initialCourse && cfg.initialCourse.department) {
         deptSelect.value = cfg.initialCourse.department;
-        loadDepartmentCourses(cfg.initialCourse.department);
-        const found = currentCourses.find(c => c.code === cfg.initialCourse.code);
-        if (found) {
-            selectOfficialCourse(found);
-        } else if (cfg.initialCourse.name) {
-            if (manualCode) manualCode.value = cfg.initialCourse.code || '';
-            if (manualName) manualName.value = cfg.initialCourse.name || '';
-            selectCustomCourse();
-        }
+        (async () => {
+            await loadDepartmentCourses(cfg.initialCourse.department, true);
+            const initCode = (cfg.initialCourse.code || '').trim().toUpperCase();
+            const initNameFold = trFoldJs(cfg.initialCourse.name || '');
+            const found = currentCourses.find(c =>
+                (initCode && initCode !== 'GENEL' && c.code.toUpperCase() === initCode) ||
+                (initNameFold && trFoldJs(c.name) === initNameFold)
+            );
+            if (found) {
+                selectOfficialCourse(found);
+            } else if (cfg.initialCourse.name) {
+                if (manualCode) manualCode.value = (initCode && initCode !== 'GENEL') ? initCode : '';
+                if (manualName) manualName.value = cfg.initialCourse.name || '';
+                selectCustomCourse();
+            }
+        })();
+    } else if (deptSelect.value) {
+        loadDepartmentCourses(deptSelect.value);
     }
+}
+
+/* ==========================================================================
+   ÜNİVERSİTE -> FAKÜLTE -> BÖLÜM ZİNCİRLİ SEÇİCİ
+   ========================================================================== */
+function initAcademicCascade(cfg) {
+    const uniSelect = document.getElementById(cfg.uniSelectId);
+    const facSelect = document.getElementById(cfg.facSelectId);
+    const deptSelect = document.getElementById(cfg.deptSelectId);
+    const catalog = Array.isArray(cfg.catalog) ? cfg.catalog : [];
+    if (!uniSelect || !facSelect || !deptSelect) return;
+
+    const allowAll = Boolean(cfg.allowAllOption);
+    const allowAllUni = cfg.allowAllUni !== undefined ? Boolean(cfg.allowAllUni) : allowAll;
+    const allowAllFac = cfg.allowAllFac !== undefined ? Boolean(cfg.allowAllFac) : allowAll;
+    const allowAllDept = cfg.allowAllDept !== undefined ? Boolean(cfg.allowAllDept) : allowAll;
+
+    const addOption = (sel, value, label, selected = false, disabled = false) => {
+        const opt = document.createElement('option');
+        opt.value = value;
+        opt.textContent = label;
+        opt.selected = selected;
+        opt.disabled = disabled;
+        sel.appendChild(opt);
+    };
+
+    const uniqueSorted = (arr) => Array.from(new Set(arr.filter(Boolean)))
+        .sort((a, b) => trFoldJs(a).localeCompare(trFoldJs(b)));
+
+    const populateDepartments = (uniName, facName, targetDept = '') => {
+        deptSelect.innerHTML = '';
+        if (allowAllDept) {
+            addOption(deptSelect, '', cfg.allDeptLabel || 'Tüm Bölümler', !targetDept);
+        } else {
+            addOption(deptSelect, '', 'Bölüm Seçiniz', !targetDept, true);
+        }
+
+        let deptNames = [];
+        const matchedUni = catalog.find(u => u.name === uniName);
+        if (matchedUni) {
+            if (facName) {
+                const matchedFac = (matchedUni.faculties || []).find(f => f.name === facName);
+                if (matchedFac) {
+                    deptNames = (matchedFac.departments || []).map(d => d.name);
+                }
+            } else if (allowAll) {
+                (matchedUni.faculties || []).forEach(f => {
+                    (f.departments || []).forEach(d => deptNames.push(d.name));
+                });
+            }
+        } else if (allowAll) {
+            catalog.forEach(u => {
+                (u.faculties || []).forEach(f => {
+                    if (!facName || f.name === facName) {
+                        (f.departments || []).forEach(d => deptNames.push(d.name));
+                    }
+                });
+            });
+        }
+
+        const finalDepts = uniqueSorted(deptNames);
+        finalDepts.forEach(name => {
+            addOption(deptSelect, name, name, name === targetDept);
+        });
+
+        if (targetDept && !finalDepts.includes(targetDept)) {
+            addOption(deptSelect, targetDept, targetDept, true);
+        }
+    };
+
+    const populateFaculties = (uniName, targetFac = '', targetDept = '') => {
+        facSelect.innerHTML = '';
+        if (allowAllFac) {
+            addOption(facSelect, '', cfg.allFacLabel || 'Tüm Fakülteler', !targetFac);
+        } else {
+            addOption(facSelect, '', 'Fakülte Seçiniz', !targetFac, true);
+        }
+
+        let facNames = [];
+        const matchedUni = catalog.find(u => u.name === uniName);
+        if (matchedUni) {
+            facNames = (matchedUni.faculties || []).map(f => f.name);
+        } else if (allowAllFac) {
+            catalog.forEach(u => {
+                (u.faculties || []).forEach(f => facNames.push(f.name));
+            });
+        }
+
+        const finalFacs = uniqueSorted(facNames);
+        finalFacs.forEach(name => {
+            addOption(facSelect, name, name, name === targetFac);
+        });
+
+        if (targetFac && !finalFacs.includes(targetFac)) {
+            addOption(facSelect, targetFac, targetFac, true);
+        }
+
+        populateDepartments(uniName, facSelect.value, targetDept);
+    };
+
+    const populateUniversities = (targetUni = '', targetFac = '', targetDept = '') => {
+        uniSelect.innerHTML = '';
+        if (allowAllUni) {
+            addOption(uniSelect, '', cfg.allUniLabel || 'Tüm Üniversiteler', !targetUni);
+        } else {
+            addOption(uniSelect, '', 'Üniversite Seçiniz', !targetUni, true);
+        }
+
+        const uniNames = uniqueSorted(catalog.map(u => u.name));
+        uniNames.forEach(name => {
+            addOption(uniSelect, name, name, name === targetUni);
+        });
+
+        if (targetUni && !uniNames.includes(targetUni)) {
+            addOption(uniSelect, targetUni, targetUni, true);
+        }
+
+        populateFaculties(uniSelect.value, targetFac, targetDept);
+    };
+
+    uniSelect.onchange = () => {
+        populateFaculties(uniSelect.value, '', '');
+        deptSelect.dispatchEvent(new Event('change'));
+    };
+
+    facSelect.onchange = () => {
+        populateDepartments(uniSelect.value, facSelect.value, '');
+        deptSelect.dispatchEvent(new Event('change'));
+    };
+
+    populateUniversities(
+        cfg.initialUniversity || '',
+        cfg.initialFaculty || '',
+        cfg.initialDepartment || ''
+    );
 }
 
 /* ==========================================================================
@@ -1261,7 +1528,26 @@ function initFilterLiveSync() {
     const filterForm = document.getElementById('filterForm');
     if (!filterForm) return;
 
-    filterForm.querySelectorAll('select').forEach(select => {
+    const uniSelect = document.getElementById('filterUniversitySelect');
+    const facSelect = document.getElementById('filterFacultySelect');
+    const deptSelect = document.getElementById('filterDepartmentSelect');
+
+    if (uniSelect) {
+        uniSelect.addEventListener('change', () => {
+            if (facSelect) facSelect.value = '';
+            if (deptSelect) deptSelect.value = '';
+            filterForm.submit();
+        });
+    }
+
+    if (facSelect) {
+        facSelect.addEventListener('change', () => {
+            if (deptSelect) deptSelect.value = '';
+            filterForm.submit();
+        });
+    }
+
+    filterForm.querySelectorAll('select:not(#filterUniversitySelect):not(#filterFacultySelect)').forEach(select => {
         select.addEventListener('change', () => {
             filterForm.submit();
         });
@@ -1318,4 +1604,165 @@ function initAdminHashTab() {
     if (trigger) {
         bootstrap.Tab.getOrCreateInstance(trigger).show();
     }
+}
+
+/* ==========================================================================
+   FAVORİ / KAYDET BUTONLARI
+   ========================================================================== */
+function initBookmarkButtons() {
+    document.querySelectorAll('.btn-bookmark').forEach(btn => {
+        btn.addEventListener('click', async () => {
+            const noteId = btn.dataset.noteId;
+            if (!noteId) return;
+            btn.disabled = true;
+            try {
+                const resp = await fetch(`/api/bookmarks/${noteId}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-CSRF-Token': getCsrfToken()
+                    }
+                });
+                const data = await resp.json();
+                if (resp.ok && data.success) {
+                    const icon = btn.querySelector('i');
+                    const label = btn.querySelector('.bookmark-label');
+                    if (data.bookmarked) {
+                        btn.classList.remove('btn-outline-action');
+                        btn.classList.add('btn-warning', 'text-dark', 'fw-semibold');
+                        if (icon) icon.className = 'fa-solid fa-bookmark me-1';
+                        if (label) label.textContent = 'Kaydedildi (Favori)';
+                    } else {
+                        btn.classList.remove('btn-warning', 'text-dark', 'fw-semibold');
+                        btn.classList.add('btn-outline-action');
+                        if (icon) icon.className = 'fa-regular fa-bookmark me-1';
+                        if (label) label.textContent = 'Notu Kaydet (Favorile)';
+                    }
+                    showToast(data.message, 'success');
+                } else {
+                    showToast(data.message || 'İşlem başarısız.', 'error');
+                }
+            } catch (err) {
+                showToast('Bağlantı hatası oluştu.', 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    });
+}
+
+/* ==========================================================================
+   ADMIN ALT MODERATÖR YETKİ MODALI
+   ========================================================================== */
+function initAdminUserRoleModal() {
+    const modalEl = document.getElementById('adminUserRoleModal');
+    const formEl = document.getElementById('adminUserRoleForm');
+    const roleSelect = document.getElementById('roleSelect');
+    const scopeBox = document.getElementById('modScopeFields');
+    const userLabel = document.getElementById('roleModalUserLabel');
+    if (!modalEl || !formEl || !roleSelect) return;
+
+    const bsModal = new bootstrap.Modal(modalEl);
+
+    const toggleScope = () => {
+        if (!scopeBox) return;
+        scopeBox.style.display = roleSelect.value === 'moderator' ? 'block' : 'none';
+    };
+    roleSelect.addEventListener('change', toggleScope);
+
+    document.querySelectorAll('.btn-admin-role').forEach(btn => {
+        btn.addEventListener('click', () => {
+            try {
+                const payload = JSON.parse(btn.dataset.userPayload || '{}');
+                formEl.action = `/admin/users/${payload.id}/role`;
+                if (userLabel) userLabel.textContent = `${payload.full_name} (@${payload.username})`;
+                roleSelect.value = payload.role || 'student';
+                toggleScope();
+
+                if (Array.isArray(window.ADMIN_ACADEMIC_CATALOG) && typeof initAcademicCascade === 'function') {
+                    initAcademicCascade({
+                        catalog: window.ADMIN_ACADEMIC_CATALOG,
+                        uniSelectId: 'modUniversity',
+                        facSelectId: 'modFaculty',
+                        deptSelectId: 'modDepartment',
+                        allowAllOption: false,
+                        allowAllUni: false,
+                        allowAllFac: false,
+                        allowAllDept: true,
+                        allDeptLabel: 'Tüm Bölümler (Fakülte Geneli)',
+                        initialUniversity: payload.mod_university || 'Selçuk Üniversitesi',
+                        initialFaculty: payload.mod_faculty || 'Teknoloji Fakültesi',
+                        initialDepartment: payload.mod_department || '',
+                    });
+                }
+                bsModal.show();
+            } catch (e) {}
+        });
+    });
+}
+
+/* ==========================================================================
+   ÖĞRENCİ DERS ÖNERME MODALI
+   ========================================================================== */
+function initCourseSuggestionForm() {
+    const form = document.getElementById('suggestCourseForm');
+    const modalEl = document.getElementById('suggestCourseModal');
+    if (!form) return;
+
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const uniVal = document.getElementById('uploadUniversitySelect')?.value || 'Selçuk Üniversitesi';
+        const facVal = document.getElementById('uploadFacultySelect')?.value || 'Teknoloji Fakültesi';
+        const deptVal = document.getElementById('departmentSelect')?.value || '';
+        const codeVal = document.getElementById('suggestCourseCode')?.value.trim() || '';
+        const nameVal = document.getElementById('suggestCourseName')?.value.trim() || '';
+        const classVal = document.getElementById('suggestCourseClass')?.value || '1';
+
+        if (!deptVal) {
+            showToast('Lütfen önce yukarıdan üniversite, fakülte ve bölümü seçiniz.', 'error');
+            return;
+        }
+        if (!nameVal) {
+            showToast('Lütfen ders adını yazınız.', 'error');
+            return;
+        }
+
+        const btn = document.getElementById('btnSubmitCourseSuggestion');
+        if (btn) btn.disabled = true;
+
+        try {
+            const resp = await fetch('/api/courses/suggest', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': getCsrfToken()
+                },
+                body: JSON.stringify({
+                    university: uniVal,
+                    faculty: facVal,
+                    department: deptVal,
+                    code: codeVal,
+                    name: nameVal,
+                    class_level: classVal,
+                })
+            });
+            const data = await resp.json();
+            if (resp.ok && data.success) {
+                showToast(data.message, 'success', 6000);
+                form.reset();
+                if (modalEl) bootstrap.Modal.getInstance(modalEl)?.hide();
+                if (data.approved) {
+                    document.dispatchEvent(new CustomEvent('suk:reload-courses'));
+                }
+            } else {
+                showToast(data.message || 'Ders önerisi gönderilemedi.', 'error');
+            }
+        } catch (err) {
+            showToast('Bağlantı hatası oluştu.', 'error');
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    });
 }

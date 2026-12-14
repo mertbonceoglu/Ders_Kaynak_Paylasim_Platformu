@@ -2,10 +2,12 @@ import hashlib
 import hmac
 import io
 import os
+import re
 import secrets
 import time
 import uuid
 import zipfile
+from datetime import date, datetime
 from functools import wraps
 from urllib.parse import urlsplit
 
@@ -19,15 +21,21 @@ import pypdfium2 as pdfium
 from sqlalchemy import or_, desc, func, event, text
 from sqlalchemy.engine import Engine
 from werkzeug.exceptions import RequestEntityTooLarge
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 from config import Config
-from models import db, Note, NoteFile, Comment, NoteReport, NoteRequest
+from models import (
+    db, Note, NoteFile, Comment, NoteReport, NoteRequest,
+    University, Faculty, Department, User,
+    UserDownload, CreditTransaction, Course, Bookmark, ExamSchedule, Notification
+)
 from bologna_courses import (
     DEPARTMENTS, FACULTY_COURSES, get_courses_by_department,
     find_course, get_course_name, get_courses_by_class, tr_fold
 )
+from academic_catalog import get_academic_catalog_tree
+from gamification import compute_user_gamification, get_leaderboards
 from init_db import ensure_schema
 import storage
 
@@ -48,15 +56,18 @@ def _register_sqlite_tr_fold(dbapi_connection, connection_record):
         dbapi_connection.create_function("tr_fold", 1, tr_fold)
 
 
-# Bellek içi Admin Brute-Force koruması (IP -> [timestamp, ...])
+# Bellek içi Brute-Force korumaları (IP -> [timestamp, ...])
 _ADMIN_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
+_USER_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
 _LOGIN_WINDOW_SECONDS = 600  # 10 dakika
 _LOGIN_MAX_ATTEMPTS = 5
+_USER_LOGIN_MAX_ATTEMPTS = 10
 
 
 def reset_admin_rate_limit():
-    """Testler veya oturum sıfırlamaları için admin giriş sayacını temizler."""
+    """Testler veya oturum sıfırlamaları için giriş sayaçlarını temizler."""
     _ADMIN_LOGIN_ATTEMPTS.clear()
+    _USER_LOGIN_ATTEMPTS.clear()
 
 
 def _get_client_ip() -> str:
@@ -66,18 +77,34 @@ def _get_client_ip() -> str:
     return request.remote_addr or '127.0.0.1'
 
 
-def _is_admin_rate_limited(ip: str) -> bool:
+def _is_rate_limited(store: dict[str, list[float]], ip: str, limit: int) -> bool:
     now = time.time()
-    recent = [ts for ts in _ADMIN_LOGIN_ATTEMPTS.get(ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
-    _ADMIN_LOGIN_ATTEMPTS[ip] = recent
-    return len(recent) >= _LOGIN_MAX_ATTEMPTS
+    recent = [ts for ts in store.get(ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
+    store[ip] = recent
+    return len(recent) >= limit
+
+
+def _record_failed_attempt(store: dict[str, list[float]], ip: str) -> None:
+    now = time.time()
+    recent = [ts for ts in store.get(ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
+    recent.append(now)
+    store[ip] = recent
+
+
+def _is_admin_rate_limited(ip: str) -> bool:
+    return _is_rate_limited(_ADMIN_LOGIN_ATTEMPTS, ip, _LOGIN_MAX_ATTEMPTS)
 
 
 def _record_failed_admin_attempt(ip: str) -> None:
-    now = time.time()
-    recent = [ts for ts in _ADMIN_LOGIN_ATTEMPTS.get(ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
-    recent.append(now)
-    _ADMIN_LOGIN_ATTEMPTS[ip] = recent
+    _record_failed_attempt(_ADMIN_LOGIN_ATTEMPTS, ip)
+
+
+def _is_user_rate_limited(ip: str) -> bool:
+    return _is_rate_limited(_USER_LOGIN_ATTEMPTS, ip, _USER_LOGIN_MAX_ATTEMPTS)
+
+
+def _record_failed_user_attempt(ip: str) -> None:
+    _record_failed_attempt(_USER_LOGIN_ATTEMPTS, ip)
 
 
 def is_safe_redirect_url(target: str | None) -> bool:
@@ -126,12 +153,168 @@ def verify_csrf_token():
     return None
 
 
-def admin_required(f):
-    """Yönetici oturumu gerektiren rotalar için decorator."""
+def get_current_user() -> User | None:
+    """Oturumdaki öğrenci kullanıcıyı döndürür."""
+    uid = session.get('user_id')
+    if not uid:
+        return None
+    user = db.session.get(User, uid)
+    if not user:
+        session.pop('user_id', None)
+        return None
+    return user
+
+
+def get_user_upload_count(user: User | None) -> int:
+    if not user:
+        return 0
+    return Note.query.filter_by(user_id=user.id).count()
+
+
+def is_super_admin() -> bool:
+    return bool(session.get('is_admin'))
+
+
+def is_staff_user(user: User | None = None) -> bool:
+    if is_super_admin():
+        return True
+    u = user if user is not None else get_current_user()
+    return bool(u and u.is_moderator)
+
+
+def can_moderate_scope(university: str, faculty: str, department: str = '', user: User | None = None) -> bool:
+    if is_super_admin():
+        return True
+    u = user if user is not None else get_current_user()
+    if not u or not u.is_moderator:
+        return False
+    if u.mod_university and university != u.mod_university:
+        return False
+    if u.mod_faculty and faculty != u.mod_faculty:
+        return False
+    if u.mod_department and department and department != u.mod_department:
+        return False
+    return True
+
+
+def _can_view_note_for_moderation(note: Note) -> bool:
+    if note.is_approved:
+        return True
+    if is_super_admin():
+        return True
+    u = get_current_user()
+    return can_moderate_scope(note.university, note.faculty, note.department, u)
+
+
+def user_has_unlocked_note(user: User | None, note: Note) -> bool:
+    if is_super_admin():
+        return True
+    if not user:
+        return False
+    if note.user_id and note.user_id == user.id:
+        return True
+    return UserDownload.query.filter_by(user_id=user.id, note_id=note.id).first() is not None
+
+
+def user_can_download(user: User | None) -> bool:
+    """Yönetici veya en az 1 indirme kredisine sahip kullanıcı indirebilir."""
+    if is_super_admin():
+        return True
+    return bool(user and (user.download_credits or 0) >= 1)
+
+
+def create_notification(user_id: int | None, title: str, message: str, kind: str = 'info', link_url: str | None = None) -> None:
+    if not user_id:
+        return
+    db.session.add(Notification(
+        user_id=user_id,
+        kind=kind[:30],
+        title=title[:150],
+        message=message,
+        link_url=link_url[:300] if link_url else None,
+    ))
+
+
+def record_credit_tx(user: User, delta: int, reason: str, note_id: int | None = None) -> None:
+    db.session.add(CreditTransaction(
+        user_id=user.id,
+        delta=delta,
+        reason=reason[:200],
+        note_id=note_id,
+    ))
+
+
+def _ensure_course_in_catalog(note: Note) -> None:
+    """Onaylanan notun dersi katalogda (Bologna veya Course tablosu) yoksa onaylı ders olarak ekler."""
+    course_name = (note.course_name or '').strip()
+    if not course_name:
+        return
+    course_code = (note.course_code or 'GENEL').strip().upper()
+
+    # Selçuk Teknoloji Fakültesi Bologna derslerinde zaten varsa tekrar ekleme
+    if note.university == 'Selçuk Üniversitesi' and note.faculty == 'Teknoloji Fakültesi':
+        for c in get_courses_by_department(note.department):
+            if (course_code != 'GENEL' and tr_fold(c['code']) == tr_fold(course_code)) or tr_fold(c['name']) == tr_fold(course_name):
+                return
+
+    existing_list = Course.query.filter_by(
+        university=note.university,
+        faculty=note.faculty,
+        department=note.department,
+    ).all()
+    for ex in existing_list:
+        if tr_fold(ex.name) == tr_fold(course_name) or (course_code != 'GENEL' and tr_fold(ex.code) == tr_fold(course_code)):
+            if not ex.is_approved:
+                ex.is_approved = True
+            return
+
+    db.session.add(Course(
+        university=note.university[:150],
+        faculty=note.faculty[:150],
+        department=note.department[:150],
+        code=course_code[:30],
+        name=course_name[:150],
+        class_level=note.class_level or 1,
+        semester=1,
+        is_approved=True,
+        suggested_by_user_id=note.user_id,
+    ))
+
+
+def login_required(f):
+    """Öğrenci hesabı girişi gerektiren rotalar için decorator."""
     @wraps(f)
     def decorated_function(*args, **kwargs):
-        if not session.get('is_admin'):
-            flash('Bu sayfaya erişmek için yönetici girişi yapmalısınız.', 'warning')
+        if not get_current_user():
+            if _is_json_request():
+                return jsonify({
+                    'success': False,
+                    'message': 'Bu işlem için önce hesabınıza giriş yapmalısınız.',
+                    'redirect_url': url_for('login', next=request.full_path.rstrip('?')),
+                }), 401
+            flash('Bu işlem için önce hesabınıza giriş yapmalısınız.', 'warning')
+            return redirect(url_for('login', next=request.full_path.rstrip('?')))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def admin_required(f):
+    """Yalnızca tam (süper) yönetici oturumu gerektiren rotalar için decorator."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not is_super_admin():
+            flash('Bu alana erişmek için süper yönetici girişi yapmalısınız.', 'warning')
+            return redirect(url_for('admin_login', next=request.full_path.rstrip('?')))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def staff_required(f):
+    """Süper yönetici veya Fakülte/Bölüm alt moderatörleri için decorator."""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if not is_staff_user():
+            flash('Bu sayfaya erişmek için yönetici veya moderatör girişi yapmalısınız.', 'warning')
             return redirect(url_for('admin_login', next=request.full_path.rstrip('?')))
         return f(*args, **kwargs)
     return decorated_function
@@ -139,13 +322,68 @@ def admin_required(f):
 
 @app.context_processor
 def inject_global_context():
-    """Tüm şablonlara yönetici durumu, CSRF token ve açık istek sayısını aktarır."""
+    """Tüm şablonlara kullanıcı, kredi, bildirim, moderatör/yönetici durumu ve CSRF token aktarır."""
     try:
         open_requests_count = NoteRequest.query.filter_by(is_fulfilled=False).count()
     except Exception:
         open_requests_count = 0
+    try:
+        current_user = get_current_user()
+        upload_count = get_user_upload_count(current_user)
+        user_credits = int(current_user.download_credits or 0) if current_user else 0
+        can_dl = is_super_admin() or user_credits >= 1
+        is_mod = bool(current_user and current_user.is_moderator)
+        unread_notifs = Notification.query.filter_by(user_id=current_user.id, is_read=False).count() if current_user else 0
+        today_d = date.today()
+        soon_exams = (
+            ExamSchedule.query.filter(
+                ExamSchedule.user_id == current_user.id,
+                ExamSchedule.exam_date >= today_d
+            ).count()
+            if current_user else 0
+        )
+        unlocked_ids = (
+            {row[0] for row in UserDownload.query.with_entities(UserDownload.note_id).filter_by(user_id=current_user.id).all()}
+            if current_user else set()
+        )
+    except Exception:
+        current_user = None
+        upload_count = 0
+        user_credits = 0
+        can_dl = is_super_admin()
+        is_mod = False
+        unread_notifs = 0
+        soon_exams = 0
+        unlocked_ids = set()
+
+    def can_access_note(note) -> bool:
+        if is_super_admin() or user_credits >= 1:
+            return True
+        if not current_user or not note:
+            return False
+        if note.user_id and note.user_id == current_user.id:
+            return True
+        if note.id in unlocked_ids:
+            return True
+        if is_mod and can_moderate_scope(note.university, note.faculty, note.department, current_user):
+            return True
+        return False
+
+    def can_moderate_item(university: str, faculty: str, department: str = '') -> bool:
+        return can_moderate_scope(university, faculty, department, current_user)
+
     return {
-        'is_admin': session.get('is_admin', False),
+        'is_admin': is_super_admin(),
+        'is_moderator': is_mod,
+        'is_staff': is_super_admin() or is_mod,
+        'current_user': current_user,
+        'user_upload_count': upload_count,
+        'user_credits': user_credits,
+        'can_download': can_dl,
+        'can_access_note': can_access_note,
+        'can_moderate_item': can_moderate_item,
+        'unread_notifications_count': unread_notifs,
+        'upcoming_exams_soon_count': soon_exams,
         'csrf_token': get_csrf_token(),
         'open_requests_count': open_requests_count,
     }
@@ -177,13 +415,26 @@ def folded_col(col):
     )
 
 
-def _apply_note_filters(query, search_q: str, department: str, class_level: str, exam_type: str, course_code: str = ''):
-    """Not sorgusuna bölüm, ders kodu, Türkçe duyarsız arama, sınıf ve sınav filtresi uygular."""
+def _apply_note_filters(
+    query,
+    search_q: str,
+    department: str,
+    class_level: str,
+    exam_type: str,
+    course_code: str = '',
+    university: str = '',
+    faculty: str = '',
+):
+    """Not sorgusuna üniversite, fakülte, bölüm, ders kodu, Türkçe duyarsız arama, sınıf ve sınav filtresi uygular."""
+    if university:
+        query = query.filter(Note.university == university)
+
+    if faculty:
+        query = query.filter(Note.faculty == faculty)
+
     if department:
-        if department in DEPARTMENTS.values():
-            query = query.filter(Note.department == department)
-        elif department in DEPARTMENTS:
-            query = query.filter(Note.department == DEPARTMENTS[department])
+        mapped_dept = DEPARTMENTS.get(department, department)
+        query = query.filter(Note.department == mapped_dept)
 
     if course_code:
         query = query.filter(func.upper(Note.course_code) == course_code.upper())
@@ -194,6 +445,8 @@ def _apply_note_filters(query, search_q: str, department: str, class_level: str,
             folded_col(Note.title).like(folded_q),
             folded_col(Note.course_code).like(folded_q),
             folded_col(Note.course_name).like(folded_q),
+            folded_col(Note.university).like(folded_q),
+            folded_col(Note.faculty).like(folded_q),
             folded_col(Note.department).like(folded_q),
             folded_col(func.coalesce(Note.description, '')).like(folded_q),
         )
@@ -339,12 +592,31 @@ def health_check():
     return jsonify({'status': 'ok', 'db': 'ok' if db_ok else 'degraded'}), 200
 
 
+def _count_distinct_approved_courses() -> int:
+    """Onaylı notlardaki benzersiz ders sayısını hesaplar ('GENEL' kodlu manuel dersleri bölüm+ad bazlı ayırır)."""
+    rows = Note.query.with_entities(
+        Note.course_code,
+        Note.course_name,
+        Note.department,
+    ).filter(Note.is_approved == True).all()
+    seen: set[tuple] = set()
+    for code, name, dept in rows:
+        clean_code = (code or '').strip().upper()
+        if clean_code and clean_code != 'GENEL':
+            seen.add(('CODE', clean_code))
+        else:
+            seen.add(('GENEL', tr_fold(dept or ''), tr_fold(name or '')))
+    return len(seen)
+
+
 @app.route('/')
 def index():
-    """Ana sayfa: Onaylanmış notları listeleme, Türkçe duyarsız arama, kart/liste görünümü ve sayfalama."""
+    """Ana sayfa: Onaylanmış notları listeleme, üniversite/fakülte/bölüm filtreleme, arama ve sayfalama."""
     base_query = Note.query.filter_by(is_approved=True)
 
     search_q = request.args.get('q', '').strip()
+    university = request.args.get('university', '').strip()
+    faculty = request.args.get('faculty', '').strip()
     department = request.args.get('department', '').strip()
     course_code = request.args.get('course_code', '').strip().upper()
     class_level = request.args.get('class_level', '').strip()
@@ -356,7 +628,8 @@ def index():
     page = max(1, request.args.get('page', 1, type=int))
 
     filtered_query = _apply_note_filters(
-        base_query, search_q, department, class_level, exam_type, course_code
+        base_query, search_q, department, class_level, exam_type, course_code,
+        university=university, faculty=faculty
     )
     filtered_query = _apply_note_sort(filtered_query, sort_by)
 
@@ -367,7 +640,7 @@ def index():
     # Genel İstatistikler (Sadece onaylı notlar)
     total_notes = Note.query.filter_by(is_approved=True).count()
     total_downloads = db.session.query(func.coalesce(func.sum(Note.download_count), 0)).filter(Note.is_approved == True).scalar() or 0
-    total_courses = db.session.query(func.count(func.distinct(Note.course_code))).filter(Note.is_approved == True).scalar() or 0
+    total_courses = _count_distinct_approved_courses()
     total_upvotes = db.session.query(func.coalesce(func.sum(Note.upvotes), 0)).filter(Note.is_approved == True).scalar() or 0
 
     return render_template(
@@ -381,6 +654,9 @@ def index():
         total_courses=total_courses,
         total_upvotes=total_upvotes,
         departments=DEPARTMENTS,
+        academic_catalog=get_academic_catalog_tree(),
+        current_university=university,
+        current_faculty=faculty,
         current_department=department,
         current_course_code=course_code,
         current_search=search_q,
@@ -390,24 +666,254 @@ def index():
     )
 
 
+# ==========================================
+# ÖĞRENCİ HESAP ROTALARI (KAYIT / GİRİŞ / PROFİL)
+# ==========================================
+
+_USERNAME_RE = re.compile(r'^[A-Za-z0-9_.]{3,30}$')
+
+
+def _parse_birth_date(raw_value: str) -> date | None:
+    if not raw_value:
+        return None
+    try:
+        parsed = datetime.strptime(raw_value.strip(), '%Y-%m-%d').date()
+    except ValueError:
+        return None
+    today = date.today()
+    if parsed >= today:
+        return None
+    age = (today - parsed).days // 365
+    if age < 14 or age > 100:
+        return None
+    return parsed
+
+
+@app.route('/kayit', methods=['GET', 'POST'])
+def register():
+    """E-posta ve telefon istemeden yalnızca temel öğrenci bilgileriyle hesap oluşturma."""
+    if get_current_user():
+        return redirect(url_for('profile'))
+
+    catalog = get_academic_catalog_tree()
+    form_data = {}
+
+    if request.method == 'POST':
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        password_confirm = request.form.get('password_confirm', '')
+        first_name = request.form.get('first_name', '').strip()
+        last_name = request.form.get('last_name', '').strip()
+        birth_date_raw = request.form.get('birth_date', '').strip()
+        university = request.form.get('university', '').strip()
+        faculty = request.form.get('faculty', '').strip()
+        department = request.form.get('department', '').strip()
+        class_level_raw = request.form.get('class_level', '').strip()
+        next_url = request.args.get('next') or request.form.get('next')
+
+        form_data = {
+            'username': username,
+            'first_name': first_name,
+            'last_name': last_name,
+            'birth_date': birth_date_raw,
+            'university': university,
+            'faculty': faculty,
+            'department': department,
+            'class_level': class_level_raw,
+        }
+
+        error_msg = None
+        if not _USERNAME_RE.match(username):
+            error_msg = 'Kullanıcı adı 3-30 karakter olmalı; yalnızca harf, rakam, "_" ve "." içerebilir.'
+        elif User.query.filter_by(username_lower=username.lower()).first():
+            error_msg = 'Bu kullanıcı adı zaten alınmış. Lütfen farklı bir kullanıcı adı seçiniz.'
+        elif len(password) < 6:
+            error_msg = 'Şifre en az 6 karakter olmalıdır.'
+        elif password != password_confirm:
+            error_msg = 'Şifre ve şifre tekrarı uyuşmuyor.'
+        elif not first_name or not last_name:
+            error_msg = 'Ad ve soyad alanları zorunludur.'
+        elif not _parse_birth_date(birth_date_raw):
+            error_msg = 'Lütfen geçerli bir doğum tarihi giriniz (en az 14 yaş).'
+        elif not university or not faculty or not department:
+            error_msg = 'Lütfen okuduğunuz üniversite, fakülte ve bölümü seçiniz.'
+        else:
+            try:
+                class_level = int(class_level_raw)
+                if class_level not in (0, 1, 2, 3, 4, 5, 6):
+                    raise ValueError()
+            except ValueError:
+                error_msg = 'Geçerli bir sınıf seçiniz (Hazırlık veya 1-6. Sınıf).'
+
+        if error_msg:
+            flash(error_msg, 'danger')
+            return render_template('register.html', academic_catalog=catalog, form_data=form_data, next_url=next_url), 400
+
+        birth_dt = _parse_birth_date(birth_date_raw)
+        user = User(
+            username=username,
+            username_lower=username.lower(),
+            password_hash=generate_password_hash(password),
+            first_name=first_name[:80],
+            last_name=last_name[:80],
+            birth_date=birth_dt,
+            university=university[:150],
+            faculty=faculty[:150],
+            department=department[:150],
+            class_level=class_level,
+        )
+        db.session.add(user)
+        db.session.commit()
+
+        session['user_id'] = user.id
+        flash(
+            f'Hoş geldiniz {user.full_name}! Hesabınız oluşturuldu. '
+            'Not indirebilmek için ilk ders notunuzu paylaşabilirsiniz.',
+            'success'
+        )
+        if is_safe_redirect_url(next_url):
+            return redirect(next_url)
+        return redirect(url_for('index'))
+
+    return render_template(
+        'register.html',
+        academic_catalog=catalog,
+        form_data=form_data,
+        next_url=request.args.get('next', '')
+    )
+
+
+@app.route('/giris', methods=['GET', 'POST'])
+def login():
+    """Öğrenci hesabı girişi."""
+    if get_current_user():
+        return redirect(url_for('profile'))
+
+    next_url = request.args.get('next') or request.form.get('next') or ''
+
+    if request.method == 'POST':
+        client_ip = _get_client_ip()
+        if _is_user_rate_limited(client_ip):
+            flash('Çok fazla başarısız giriş denemesi! Lütfen 10 dakika sonra tekrar deneyiniz.', 'danger')
+            return render_template('login.html', next_url=next_url), 429
+
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+
+        user = User.query.filter_by(username_lower=username.lower()).first() if username else None
+        if user and check_password_hash(user.password_hash, password):
+            _USER_LOGIN_ATTEMPTS.pop(client_ip, None)
+            session['user_id'] = user.id
+            flash(f'Tekrar hoş geldiniz, {user.full_name}!', 'success')
+            if is_safe_redirect_url(next_url):
+                return redirect(next_url)
+            return redirect(url_for('index'))
+
+        _record_failed_user_attempt(client_ip)
+        flash('Kullanıcı adı veya şifre hatalı!', 'danger')
+        return render_template('login.html', next_url=next_url, last_username=username), 401
+
+    return render_template('login.html', next_url=next_url)
+
+
+@app.route('/cikis')
+def logout():
+    """Öğrenci hesabı oturumunu kapatır."""
+    session.pop('user_id', None)
+    flash('Hesabınızdan çıkış yaptınız.', 'info')
+    return redirect(url_for('index'))
+
+
+@app.route('/profil', methods=['GET', 'POST'])
+@login_required
+def profile():
+    """Öğrenci profili, indirme yetkisi durumu, paylaştığı notlar ve bilgi güncelleme."""
+    user = get_current_user()
+    catalog = get_academic_catalog_tree()
+
+    if request.method == 'POST':
+        first_name = request.form.get('first_name', '').strip()
+        last_name = request.form.get('last_name', '').strip()
+        birth_date_raw = request.form.get('birth_date', '').strip()
+        university = request.form.get('university', '').strip()
+        faculty = request.form.get('faculty', '').strip()
+        department = request.form.get('department', '').strip()
+        class_level_raw = request.form.get('class_level', '').strip()
+
+        birth_dt = _parse_birth_date(birth_date_raw)
+        try:
+            class_level = int(class_level_raw)
+            if class_level not in (0, 1, 2, 3, 4, 5, 6):
+                raise ValueError()
+        except ValueError:
+            class_level = -1
+
+        if not first_name or not last_name or not birth_dt or not university or not faculty or not department or class_level < 0:
+            flash('Lütfen tüm profil alanlarını geçerli şekilde doldurunuz.', 'warning')
+        else:
+            user.first_name = first_name[:80]
+            user.last_name = last_name[:80]
+            user.birth_date = birth_dt
+            user.university = university[:150]
+            user.faculty = faculty[:150]
+            user.department = department[:150]
+            user.class_level = class_level
+            db.session.commit()
+            flash('Profil bilgileriniz başarıyla güncellendi.', 'success')
+            return redirect(url_for('profile'))
+
+    my_notes = Note.query.filter_by(user_id=user.id).order_by(desc(Note.created_at)).all()
+    credit_txs = CreditTransaction.query.filter_by(user_id=user.id).order_by(desc(CreditTransaction.created_at)).limit(30).all()
+    bookmarks = Bookmark.query.filter_by(user_id=user.id).order_by(desc(Bookmark.created_at)).all()
+    saved_notes = [b.note for b in bookmarks if b.note and (b.note.is_approved or b.note.user_id == user.id)]
+    gamification = compute_user_gamification(user)
+    return render_template(
+        'profile.html',
+        user=user,
+        my_notes=my_notes,
+        credit_txs=credit_txs,
+        saved_notes=saved_notes,
+        gamification=gamification,
+        academic_catalog=catalog,
+    )
+
+
 @app.route('/not-yukle')
 def upload_page():
-    """Not yükleme formu sayfası (Teknoloji Fakültesi bölümleri ve isteğe bağlı istek bağlantısı)."""
+    """Not yükleme formu sayfası (Giriş zorunlu; üniversite/fakülte/bölüm seçimi ve Bologna dersleri)."""
+    current_user = get_current_user()
+    if not current_user and not session.get('is_admin'):
+        flash('Ders notu paylaşabilmek için önce giriş yapmalısınız veya ücretsiz hesap açmalısınız.', 'warning')
+        return redirect(url_for('login', next=request.full_path.rstrip('?')))
+
     request_id = request.args.get('request_id', type=int)
     target_request = None
     if request_id:
         target_request = db.session.get(NoteRequest, request_id)
+
+    default_uni = target_request.university if target_request else (current_user.university if current_user else 'Selçuk Üniversitesi')
+    default_faculty = target_request.faculty if target_request else (current_user.faculty if current_user else 'Teknoloji Fakültesi')
+    default_department = target_request.department if target_request else (current_user.department if current_user else '')
+    default_class = target_request.class_level if target_request else (current_user.class_level if current_user and current_user.class_level >= 1 else None)
+
     return render_template(
         'upload.html',
         departments=DEPARTMENTS,
+        academic_catalog=get_academic_catalog_tree(),
         faculty_courses=FACULTY_COURSES,
         target_request=target_request,
+        default_uni=default_uni,
+        default_faculty=default_faculty,
+        default_department=default_department,
+        default_class=default_class,
     )
 
 
 @app.route('/not-istekleri')
 def requests_page():
-    """Anonim Not İsteği Panosu (Request Board)."""
+    """Not İsteği Panosu (Üniversite, Fakülte ve Bölüm filtreli)."""
+    university = request.args.get('university', '').strip()
+    faculty = request.args.get('faculty', '').strip()
     department = request.args.get('department', '').strip()
     class_level = request.args.get('class_level', '').strip()
     status_filter = request.args.get('status', 'open').strip()
@@ -416,11 +922,15 @@ def requests_page():
 
     query = NoteRequest.query
 
+    if university:
+        query = query.filter(NoteRequest.university == university)
+
+    if faculty:
+        query = query.filter(NoteRequest.faculty == faculty)
+
     if department:
-        if department in DEPARTMENTS.values():
-            query = query.filter(NoteRequest.department == department)
-        elif department in DEPARTMENTS:
-            query = query.filter(NoteRequest.department == DEPARTMENTS[department])
+        mapped_dept = DEPARTMENTS.get(department, department)
+        query = query.filter(NoteRequest.department == mapped_dept)
 
     if class_level and class_level.isdigit():
         query = query.filter(NoteRequest.class_level == int(class_level))
@@ -436,6 +946,9 @@ def requests_page():
             folded_col(NoteRequest.title).like(folded_q),
             folded_col(NoteRequest.course_code).like(folded_q),
             folded_col(NoteRequest.course_name).like(folded_q),
+            folded_col(NoteRequest.university).like(folded_q),
+            folded_col(NoteRequest.faculty).like(folded_q),
+            folded_col(NoteRequest.department).like(folded_q),
             folded_col(func.coalesce(NoteRequest.description, '')).like(folded_q),
         ))
 
@@ -452,9 +965,12 @@ def requests_page():
         'requests.html',
         requests_list=requests_list,
         departments=DEPARTMENTS,
+        academic_catalog=get_academic_catalog_tree(),
         faculty_courses=FACULTY_COURSES,
         open_total=open_total,
         fulfilled_total=fulfilled_total,
+        current_university=university,
+        current_faculty=faculty,
         current_department=department,
         current_class=class_level,
         current_status=status_filter,
@@ -463,21 +979,308 @@ def requests_page():
     )
 
 
+@app.route('/api/catalog', methods=['GET'])
+def api_catalog():
+    """Üniversite -> Fakülte -> Bölüm hiyerarşisini JSON olarak döndürür."""
+    return jsonify({
+        'success': True,
+        'universities': get_academic_catalog_tree(),
+    })
+
+
+def _get_merged_courses(university: str = '', faculty: str = '', dept: str = '') -> list[dict]:
+    """Bologna müfredatı ile veritabanındaki onaylı ders havuzunu birleştirip tekilleştirir."""
+    merged: list[dict] = []
+    seen_keys: set[tuple[str, str]] = set()
+
+    include_bologna = (
+        (not university or university == 'Selçuk Üniversitesi')
+        and (not faculty or faculty == 'Teknoloji Fakültesi')
+    )
+    if include_bologna:
+        for c in get_courses_by_department(dept or None):
+            key = (tr_fold(c['code']), tr_fold(c['name']))
+            if key not in seen_keys:
+                seen_keys.add(key)
+                merged.append(c)
+
+    c_query = Course.query.filter_by(is_approved=True)
+    if university:
+        c_query = c_query.filter(Course.university == university)
+    if faculty:
+        c_query = c_query.filter(Course.faculty == faculty)
+    if dept:
+        mapped_dept = DEPARTMENTS.get(dept, dept)
+        c_query = c_query.filter(Course.department == mapped_dept)
+
+    for db_c in c_query.order_by(Course.class_level.asc(), Course.semester.asc(), Course.code.asc()).all():
+        key = (tr_fold(db_c.code), tr_fold(db_c.name))
+        if key not in seen_keys:
+            seen_keys.add(key)
+            merged.append(db_c.to_dict())
+
+    return merged
+
+
+def _find_course_in_scope(
+    university: str,
+    faculty: str,
+    department: str,
+    course_code: str,
+    course_name: str,
+    department_explicit: bool = True,
+) -> dict | None:
+    """Seçili üniversite/fakülte/bölüm havuzunda ders kodu veya adına göre eşleşen dersi döndürür."""
+    pool = _get_merged_courses(
+        university=university,
+        faculty=faculty,
+        dept=department if department_explicit else '',
+    )
+    code_f = tr_fold(course_code) if course_code and course_code.upper() != 'GENEL' else ''
+    name_f = tr_fold(course_name) if course_name else ''
+    if code_f:
+        for c in pool:
+            if tr_fold(c['code']) == code_f:
+                return c
+    if name_f:
+        for c in pool:
+            if tr_fold(c['name']) == name_f:
+                return c
+    return None
+
+
 @app.route('/api/courses', methods=['GET'])
 def api_courses():
-    """Bologna ders kataloğu API'si (Bölüm ve Sınıf filtreli)."""
-    dept = request.args.get('department')
-    level = request.args.get('class_level')
+    """Bologna ve topluluk ders kataloğu API'si (Üniversite, Fakülte, Bölüm ve Sınıf filtreli)."""
+    university = request.args.get('university', '').strip()
+    faculty = request.args.get('faculty', '').strip()
+    dept = request.args.get('department', '').strip()
+    level = request.args.get('class_level', '').strip()
 
-    courses = get_courses_by_department(dept)
+    courses = _get_merged_courses(university=university, faculty=faculty, dept=dept)
     if level and level.isdigit():
-        courses = [c for c in courses if c['class_level'] == int(level)]
+        courses = [c for c in courses if int(c['class_level']) == int(level)]
 
     return jsonify({
         'success': True,
         'count': len(courses),
         'courses': courses
     })
+
+
+@app.route('/api/courses/suggest', methods=['POST'])
+@login_required
+def api_suggest_course():
+    """Öğrencilerin herhangi bir fakülte/bölüm için yeni ders önermesi."""
+    current_user = get_current_user()
+    data = request.get_json(silent=True) or request.form
+    university = str(data.get('university', '')).strip() or (current_user.university if current_user else 'Selçuk Üniversitesi')
+    faculty = str(data.get('faculty', '')).strip() or (current_user.faculty if current_user else 'Teknoloji Fakültesi')
+    department = str(data.get('department', '')).strip()
+    code = str(data.get('code', '')).strip().upper() or 'GENEL'
+    name = str(data.get('name', '')).strip()
+    class_level_raw = str(data.get('class_level', '1')).strip()
+    semester_raw = str(data.get('semester', '1')).strip()
+
+    if not department or not name or len(name) < 2:
+        return jsonify({'success': False, 'message': 'Lütfen bölüm ve ders adını eksiksiz giriniz.'}), 400
+
+    try:
+        class_level = int(class_level_raw)
+        if class_level not in (1, 2, 3, 4, 5, 6):
+            raise ValueError()
+    except ValueError:
+        return jsonify({'success': False, 'message': 'Geçerli bir sınıf düzeyi seçiniz (1-6).'}), 400
+
+    try:
+        semester = int(semester_raw)
+        if semester < 1 or semester > 12:
+            semester = max(1, (class_level - 1) * 2 + 1)
+    except ValueError:
+        semester = max(1, (class_level - 1) * 2 + 1)
+
+    for existing in _get_merged_courses(university=university, faculty=faculty, dept=department):
+        if tr_fold(existing['name']) == tr_fold(name) or (code != 'GENEL' and tr_fold(existing['code']) == tr_fold(code)):
+            return jsonify({'success': False, 'message': 'Bu ders seçili bölümün ders havuzunda zaten mevcut.'}), 409
+
+    for pending in Course.query.filter_by(university=university, faculty=faculty, department=department, is_approved=False).all():
+        if tr_fold(pending.name) == tr_fold(name):
+            return jsonify({'success': False, 'message': 'Bu ders için daha önce öneri gönderilmiş ve onay bekliyor.'}), 409
+
+    auto_approve = can_moderate_scope(university, faculty, department, current_user)
+    course = Course(
+        university=university[:150],
+        faculty=faculty[:150],
+        department=department[:150],
+        code=code[:30],
+        name=name[:150],
+        class_level=class_level,
+        semester=semester,
+        is_approved=auto_approve,
+        suggested_by_user_id=current_user.id if current_user else None,
+    )
+    db.session.add(course)
+    db.session.commit()
+
+    return jsonify({
+        'success': True,
+        'approved': auto_approve,
+        'course': course.to_dict(),
+        'message': (
+            'Ders doğrudan havuza eklendi!'
+            if auto_approve
+            else 'Ders öneriniz kaydedildi! Yönetici veya fakülte temsilcisi onayından sonra ders listesinde görünecektir.'
+        ),
+    }), 201
+
+
+@app.route('/liderlik')
+def leaderboard_page():
+    """Üniversite, fakülte ve öğrenci katkı puanı liderlik tablosu."""
+    university = request.args.get('university', '').strip()
+    faculty = request.args.get('faculty', '').strip()
+    boards = get_leaderboards(university=university, faculty=faculty)
+    return render_template(
+        'leaderboard.html',
+        students_board=boards['students'],
+        faculties_board=boards['faculties'],
+        universities_board=boards['universities'],
+        academic_catalog=get_academic_catalog_tree(),
+        current_university=university,
+        current_faculty=faculty,
+    )
+
+
+@app.route('/api/bookmarks/<int:note_id>', methods=['POST'])
+@login_required
+def api_toggle_bookmark(note_id):
+    """Notu favorilere (kaydedilenlere) ekler veya çıkarır."""
+    user = get_current_user()
+    note = db.session.get(Note, note_id)
+    if not note or (not note.is_approved and note.user_id != user.id and not _can_view_note_for_moderation(note)):
+        return jsonify({'success': False, 'message': 'Not bulunamadı.'}), 404
+
+    existing = Bookmark.query.filter_by(user_id=user.id, note_id=note.id).first()
+    if existing:
+        db.session.delete(existing)
+        db.session.commit()
+        return jsonify({'success': True, 'bookmarked': False, 'message': 'Not kaydedilenlerden çıkarıldı.'})
+
+    db.session.add(Bookmark(user_id=user.id, note_id=note.id))
+    db.session.commit()
+    return jsonify({'success': True, 'bookmarked': True, 'message': 'Not kaydedilenlerinize eklendi!'})
+
+
+@app.route('/takvim')
+@login_required
+def calendar_page():
+    """Öğrencinin ders/sınav takvimi, eşleşen not önerileri ve bildirim kutusu."""
+    user = get_current_user()
+    exams_raw = ExamSchedule.query.filter_by(user_id=user.id).order_by(ExamSchedule.exam_date.asc()).all()
+    exams_enriched = []
+    for ex in exams_raw:
+        folded_name = tr_fold(ex.course_name)
+        match_filters = [folded_col(Note.course_name).like(f"%{folded_name}%")]
+        if ex.course_code:
+            match_filters.append(func.upper(Note.course_code) == ex.course_code.upper())
+        matching_notes = Note.query.filter(
+            Note.is_approved == True,
+            or_(*match_filters)
+        ).order_by(desc(Note.upvotes - Note.downvotes)).limit(4).all()
+        exams_enriched.append({
+            'exam': ex,
+            'matching_notes': matching_notes,
+        })
+
+    notifications = Notification.query.filter_by(user_id=user.id).order_by(desc(Notification.created_at)).limit(40).all()
+    return render_template(
+        'calendar.html',
+        exams_enriched=exams_enriched,
+        notifications=notifications,
+        today_str=date.today().strftime('%Y-%m-%d'),
+    )
+
+
+@app.route('/takvim/ekle', methods=['POST'])
+@login_required
+def calendar_add():
+    """Yeni sınav takvimi kaydı ekler."""
+    user = get_current_user()
+    course_code = request.form.get('course_code', '').strip().upper()
+    course_name = request.form.get('course_name', '').strip()
+    exam_type = request.form.get('exam_type', 'Vize').strip() or 'Vize'
+    exam_date_raw = request.form.get('exam_date', '').strip()
+    notes = request.form.get('notes', '').strip()
+
+    try:
+        exam_date = datetime.strptime(exam_date_raw, '%Y-%m-%d').date()
+    except ValueError:
+        exam_date = None
+
+    if not course_name or not exam_date:
+        flash('Lütfen ders adı ve geçerli bir sınav tarihi giriniz.', 'warning')
+        return redirect(url_for('calendar_page'))
+
+    if exam_type not in ('Vize', 'Final', 'Bütünleme', 'Quiz', 'Genel'):
+        exam_type = 'Vize'
+
+    ex = ExamSchedule(
+        user_id=user.id,
+        course_code=course_code[:30] if course_code else None,
+        course_name=course_name[:150],
+        exam_type=exam_type,
+        exam_date=exam_date,
+        notes=notes[:300] if notes else None,
+    )
+    db.session.add(ex)
+    db.session.commit()
+    flash(f'"{ex.course_name}" ({ex.exam_type}) sınavı takviminize eklendi.', 'success')
+    return redirect(url_for('calendar_page'))
+
+
+@app.route('/takvim/<int:id>/sil', methods=['POST'])
+@login_required
+def calendar_delete(id):
+    """Öğrencinin kendi sınav takvimi kaydını siler."""
+    user = get_current_user()
+    ex = db.session.get(ExamSchedule, id)
+    if not ex or ex.user_id != user.id:
+        flash('Sınav kaydı bulunamadı.', 'danger')
+        return redirect(url_for('calendar_page'))
+    db.session.delete(ex)
+    db.session.commit()
+    flash('Sınav takvimden kaldırıldı.', 'info')
+    return redirect(url_for('calendar_page'))
+
+
+@app.route('/api/notifications/read-all', methods=['POST'])
+@login_required
+def api_read_all_notifications():
+    """Kullanıcının tüm okunmamış bildirimlerini okundu işaretler."""
+    user = get_current_user()
+    Notification.query.filter_by(user_id=user.id, is_read=False).update({'is_read': True})
+    db.session.commit()
+    if _is_json_request():
+        return jsonify({'success': True, 'message': 'Tüm bildirimler okundu işaretlendi.'})
+    flash('Tüm bildirimler okundu olarak işaretlendi.', 'success')
+    return redirect(url_for('calendar_page'))
+
+
+@app.route('/api/notifications/<int:id>/read', methods=['POST'])
+@login_required
+def api_read_notification(id):
+    """Tek bir bildirimi okundu işaretler."""
+    user = get_current_user()
+    notif = db.session.get(Notification, id)
+    if not notif or notif.user_id != user.id:
+        return jsonify({'success': False, 'message': 'Bildirim bulunamadı.'}), 404
+    notif.is_read = True
+    db.session.commit()
+    if _is_json_request():
+        return jsonify({'success': True})
+    if notif.link_url and is_safe_redirect_url(notif.link_url):
+        return redirect(notif.link_url)
+    return redirect(url_for('calendar_page'))
 
 
 @app.route('/istatistikler')
@@ -488,10 +1291,12 @@ def stats_page():
     total_downloads = db.session.query(func.coalesce(func.sum(Note.download_count), 0)).filter(approved_filter).scalar() or 0
     total_upvotes = db.session.query(func.coalesce(func.sum(Note.upvotes), 0)).filter(approved_filter).scalar() or 0
     total_reports = db.session.query(func.coalesce(func.sum(Note.report_count), 0)).scalar() or 0
-    total_courses = db.session.query(func.count(func.distinct(Note.course_code))).filter(approved_filter).scalar() or 0
+    total_courses = _count_distinct_approved_courses()
+    total_universities = University.query.count()
+    total_users = User.query.count()
 
     # Sınıf düzeyine göre dağılım
-    class_stats = {1: 0, 2: 0, 3: 0, 4: 0}
+    class_stats = {1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0}
     class_counts = db.session.query(Note.class_level, func.count(Note.id)).filter(approved_filter).group_by(Note.class_level).all()
     for level, count in class_counts:
         if level in class_stats:
@@ -504,11 +1309,19 @@ def stats_page():
         if etype in exam_stats:
             exam_stats[etype] = count
 
-    # Bölümlere göre dağılım
-    dept_stats = {name: 0 for name in DEPARTMENTS.values()}
-    dept_counts = db.session.query(Note.department, func.count(Note.id)).filter(approved_filter).group_by(Note.department).all()
-    for dept_name, count in dept_counts:
-        dept_stats[dept_name] = dept_stats.get(dept_name, 0) + count
+    # Bölümlere göre dağılım (onaylı notu bulunan tüm bölümler)
+    dept_counts = (
+        db.session.query(Note.department, func.count(Note.id))
+        .filter(approved_filter)
+        .group_by(Note.department)
+        .order_by(desc(func.count(Note.id)))
+        .limit(12)
+        .all()
+    )
+    if dept_counts:
+        dept_stats = {dept_name: count for dept_name, count in dept_counts}
+    else:
+        dept_stats = {name: 0 for name in DEPARTMENTS.values()}
 
     top_downloaded = Note.query.filter(approved_filter).order_by(desc(Note.download_count)).limit(5).all()
     top_rated = Note.query.filter(approved_filter).order_by(desc(Note.upvotes - Note.downvotes)).limit(5).all()
@@ -523,6 +1336,8 @@ def stats_page():
         total_upvotes=total_upvotes,
         total_reports=total_reports,
         total_courses=total_courses,
+        total_universities=total_universities,
+        total_users=total_users,
         class_stats=class_stats,
         exam_stats=exam_stats,
         dept_stats=dept_stats,
@@ -536,14 +1351,70 @@ def stats_page():
 # DOSYA İNDİRME VE ÖNİZLEME ROTALARI
 # ==========================================
 
+def _enforce_download_gate(note: Note, is_preview: bool = False, consume_credit: bool = False):
+    """
+    Kredi Bazlı Paylaş-İndir Kuralı:
+    - Süper yönetici veya ilgili kapsam moderatörü onay/inceleme için her zaman erişebilir.
+    - Misafir kullanıcı giriş yapmaya yönlendirilir (preview/AJAX için 401 JSON).
+    - Notu yükleyen kişi veya aynı notu daha önce açmış kullanıcı ücretsiz erişir.
+    - İlk kez indirecek kullanıcının en az 1 indirme hakkı (kredisi) olmalıdır; indirmede 1 hak düşer.
+    """
+    if is_super_admin():
+        return None
+
+    user = get_current_user()
+    wants_json = is_preview or _is_json_request()
+
+    if user and user.is_moderator and can_moderate_scope(note.university, note.faculty, note.department, user):
+        return None
+
+    if not user:
+        login_url = url_for('login', next=url_for('note_detail', id=note.id))
+        if wants_json:
+            return jsonify({
+                'success': False,
+                'reason': 'login_required',
+                'message': 'Notu önizlemek ve indirmek için önce hesabınıza giriş yapmalısınız.',
+                'redirect_url': login_url,
+            }), 401
+        flash('Not indirebilmek için önce hesabınıza giriş yapmalı veya ücretsiz kayıt olmalısınız.', 'warning')
+        return redirect(login_url)
+
+    if user_has_unlocked_note(user, note):
+        return None
+
+    if (user.download_credits or 0) < 1:
+        upload_url = url_for('upload_page')
+        if wants_json:
+            return jsonify({
+                'success': False,
+                'reason': 'insufficient_credits',
+                'message': 'İndirme hakkınız bulunmuyor. Ders notu yükleyerek +5 hak veya notları değerlendirerek +1 hak kazanabilirsiniz.',
+                'redirect_url': upload_url,
+            }), 403
+        flash('İndirme hakkınız kalmadı! Yeni not yükleyerek (+5 hak) veya notları değerlendirerek (+1 hak) indirme hakkı kazanabilirsiniz.', 'warning')
+        return redirect(upload_url)
+
+    if consume_credit:
+        user.download_credits = max(0, (user.download_credits or 0) - 1)
+        db.session.add(UserDownload(user_id=user.id, note_id=note.id))
+        record_credit_tx(user, -1, f"Not indirildi ({note.course_code} - {note.title[:60]})", note_id=note.id)
+
+    return None
+
+
 @app.route('/download/<int:id>')
 def download_note(id):
     """Onaylı notu indirir (tek PDF ise PDF, birden fazla PDF ise toplu ZIP arşivi) ve sayacı artırır."""
     note = db.session.get(Note, id)
     if not note:
         abort(404, description="Not bulunamadı.")
-    if not note.is_approved and not session.get('is_admin'):
+    if not note.is_approved and not _can_view_note_for_moderation(note):
         abort(404, description="Not bulunamadı.")
+
+    gate_response = _enforce_download_gate(note, is_preview=False, consume_credit=True)
+    if gate_response is not None:
+        return gate_response
 
     note.download_count += 1
     db.session.commit()
@@ -602,12 +1473,16 @@ def download_note(id):
 def download_note_single_file(id, file_id):
     """Çoklu PDF paketinin içindeki tek bir PDF dosyasını indirir."""
     note = db.session.get(Note, id)
-    if not note or (not note.is_approved and not session.get('is_admin')):
+    if not note or (not note.is_approved and not _can_view_note_for_moderation(note)):
         abort(404, description="Not bulunamadı.")
 
     nf = db.session.get(NoteFile, file_id)
     if not nf or nf.note_id != note.id:
         abort(404, description="Dosya bulunamadı.")
+
+    gate_response = _enforce_download_gate(note, is_preview=False, consume_credit=True)
+    if gate_response is not None:
+        return gate_response
 
     note.download_count += 1
     db.session.commit()
@@ -627,12 +1502,16 @@ def download_note_single_file(id, file_id):
 
 @app.route('/preview/<int:id>')
 def preview_note(id):
-    """Onaylı dosyayı (veya admin için bekleyen dosyayı) tarayıcı içi önizleme için sunar."""
+    """Onaylı dosyayı (veya yetkili için bekleyen dosyayı) tarayıcı içi önizleme için sunar."""
     note = db.session.get(Note, id)
     if not note:
         abort(404, description="Not bulunamadı.")
-    if not note.is_approved and not session.get('is_admin'):
+    if not note.is_approved and not _can_view_note_for_moderation(note):
         abort(404, description="Not bulunamadı.")
+
+    gate_response = _enforce_download_gate(note, is_preview=True, consume_credit=False)
+    if gate_response is not None:
+        return gate_response
 
     file_id = request.args.get('file_id', type=int)
     target_path = note.file_path
@@ -655,7 +1534,7 @@ def preview_note(id):
 def api_note_files(id):
     """Nota bağlı PDF dosyalarının listesini JSON olarak döndürür."""
     note = db.session.get(Note, id)
-    if not note or (not note.is_approved and not session.get('is_admin')):
+    if not note or (not note.is_approved and not _can_view_note_for_moderation(note)):
         return jsonify({'success': False, 'message': 'Not bulunamadı.'}), 404
 
     if note.files:
@@ -697,7 +1576,7 @@ def thumbnail_note(id):
     note = db.session.get(Note, id)
     if not note or not note.thumb_path:
         abort(404, description="Küçük resim bulunamadı.")
-    if not note.is_approved and not session.get('is_admin'):
+    if not note.is_approved and not _can_view_note_for_moderation(note):
         abort(404, description="Küçük resim bulunamadı.")
 
     return storage.serve_stored_file(
@@ -711,28 +1590,54 @@ def thumbnail_note(id):
 
 @app.route('/not/<int:id>')
 def note_detail(id):
-    """Tekil ders notu detay sayfası: Tam PDF önizleme, indirme, yorumlar ve benzer ders notları."""
+    """Tekil ders notu detay sayfası: Tam PDF önizleme, indirme, favori, yorumlar ve benzer ders notları."""
     note = db.session.get(Note, id)
     if not note:
         abort(404, description="Not bulunamadı.")
 
-    if not note.is_approved and not session.get('is_admin'):
+    if not note.is_approved and not _can_view_note_for_moderation(note):
         flash('Bu ders notu henüz yönetici tarafından onaylanmamıştır.', 'warning')
         return redirect(url_for('index'))
 
-    related_notes = Note.query.filter(
-        func.upper(Note.course_code) == note.course_code.upper(),
-        Note.id != note.id,
-        Note.is_approved == True
-    ).order_by(desc(Note.download_count)).limit(4).all()
+    if (note.course_code or '').upper() == 'GENEL':
+        related_notes = Note.query.filter(
+            Note.university == note.university,
+            Note.faculty == note.faculty,
+            Note.department == note.department,
+            folded_col(Note.course_name) == tr_fold(note.course_name),
+            Note.id != note.id,
+            Note.is_approved == True,
+        ).order_by(desc(Note.download_count)).limit(4).all()
+    else:
+        related_notes = Note.query.filter(
+            func.upper(Note.course_code) == note.course_code.upper(),
+            Note.id != note.id,
+            Note.is_approved == True,
+        ).order_by(desc(Note.download_count)).limit(4).all()
 
     comments = Comment.query.filter_by(note_id=note.id).order_by(desc(Comment.created_at)).all()
+    current_user = get_current_user()
+    is_bookmarked = bool(
+        current_user and Bookmark.query.filter_by(user_id=current_user.id, note_id=note.id).first()
+    )
+    note_unlocked = user_has_unlocked_note(current_user, note)
+    can_moderate_this_note = can_moderate_scope(note.university, note.faculty, note.department, current_user)
+    can_preview_this_note = (
+        is_super_admin()
+        or note_unlocked
+        or bool(current_user and (current_user.download_credits or 0) >= 1)
+        or bool(current_user and current_user.is_moderator and can_moderate_this_note)
+    )
 
     return render_template(
         'detail.html',
         note=note,
         related_notes=related_notes,
-        comments=comments
+        comments=comments,
+        is_bookmarked=is_bookmarked,
+        note_unlocked=note_unlocked,
+        can_preview_this_note=can_preview_this_note,
+        can_moderate_this_note=can_moderate_this_note,
     )
 
 
@@ -744,11 +1649,20 @@ def note_detail(id):
 def api_upload():
     """
     Dosya yükleme rotası:
+    - Giriş yapmış kullanıcı veya yönetici gerektirir
     - Yalnızca .pdf dosyaları (tek seferde 1..20 PDF, toplam maks. 25 MB)
     - Magic byte + pypdf içerik doğrulaması
     - SHA-256 mükerrer dosya tespiti
     - İlk sayfa WEBP küçük resmi ve sayfa sayısı hesaplama
     """
+    current_user = get_current_user()
+    if not current_user and not session.get('is_admin'):
+        return jsonify({
+            'success': False,
+            'message': 'Not yükleyebilmek için önce hesabınıza giriş yapmalısınız.',
+            'redirect_url': url_for('login', next=url_for('upload_page')),
+        }), 401
+
     uploaded_files = request.files.getlist('files')
     if not uploaded_files or not any(f and f.filename for f in uploaded_files):
         uploaded_files = request.files.getlist('file')
@@ -757,6 +1671,8 @@ def api_upload():
         return jsonify({'success': False, 'message': 'Lütfen en az bir PDF dosyası seçiniz.'}), 400
 
     title = request.form.get('title', '').strip()
+    university = request.form.get('university', '').strip()
+    faculty = request.form.get('faculty', '').strip()
     department = request.form.get('department', '').strip()
     course_name = request.form.get('course_name', '').strip()
     course_code = request.form.get('course_code', '').strip().upper()
@@ -765,11 +1681,22 @@ def api_upload():
     description = request.form.get('description', '').strip()
     req_id_raw = request.form.get('request_id', '').strip()
 
-    matched_course = None
-    if course_code:
-        matched_course = find_course(course_code)
-    if not matched_course and course_name:
-        matched_course = find_course(course_name)
+    department_explicit = bool(department)
+    if not university:
+        university = current_user.university if current_user else "Selçuk Üniversitesi"
+    if not faculty:
+        faculty = current_user.faculty if current_user else "Teknoloji Fakültesi"
+    if not department and current_user and current_user.department:
+        department = current_user.department
+
+    matched_course = _find_course_in_scope(
+        university=university,
+        faculty=faculty,
+        department=department,
+        course_code=course_code,
+        course_name=course_name,
+        department_explicit=department_explicit,
+    )
 
     if matched_course:
         if not course_code:
@@ -777,7 +1704,7 @@ def api_upload():
         if not course_name:
             course_name = matched_course['name']
         if not department:
-            department = matched_course['department_name']
+            department = matched_course.get('department_name') or matched_course.get('department', '')
         if not class_level_raw:
             class_level_raw = str(matched_course['class_level'])
 
@@ -794,10 +1721,10 @@ def api_upload():
 
     try:
         class_level = int(class_level_raw)
-        if class_level not in [1, 2, 3, 4]:
+        if class_level not in (1, 2, 3, 4, 5, 6):
             raise ValueError()
     except ValueError:
-        return jsonify({'success': False, 'message': 'Geçerli bir sınıf düzeyi seçiniz (1, 2, 3 veya 4).'}), 400
+        return jsonify({'success': False, 'message': 'Geçerli bir sınıf düzeyi seçiniz (1-6).'}), 400
 
     if exam_type not in ['Vize', 'Final', 'Genel']:
         return jsonify({'success': False, 'message': 'Geçerli bir sınav türü seçiniz (Vize, Final veya Genel).'}), 400
@@ -848,9 +1775,13 @@ def api_upload():
         app.logger.error(f"Dosya depolamaya kaydedilirken hata: {exc}")
         return jsonify({'success': False, 'message': 'Dosya depolama alanına kaydedilemedi. Lütfen tekrar deneyiniz.'}), 500
 
+    was_first_upload = bool(current_user and get_user_upload_count(current_user) == 0)
+
     note = Note(
         title=title[:200],
-        department=department[:100],
+        university=university[:150],
+        faculty=faculty[:150],
+        department=department[:150],
         course_code=course_code[:20],
         course_name=course_name[:150],
         class_level=class_level,
@@ -868,6 +1799,7 @@ def api_upload():
         report_count=0,
         is_approved=False,
         fulfilled_request_id=fulfilled_request_id,
+        user_id=current_user.id if current_user else None,
     )
 
     db.session.add(note)
@@ -883,18 +1815,37 @@ def api_upload():
             sort_order=idx,
         ))
 
+    granted_temp_bonus = False
+    if current_user and not current_user.first_upload_bonus_granted:
+        current_user.first_upload_bonus_granted = True
+        current_user.first_upload_note_id = note.id
+        current_user.download_credits = (current_user.download_credits or 0) + 5
+        record_credit_tx(
+            current_user,
+            5,
+            f"İlk not paylaşımı geçici bonusu ({note.course_code})",
+            note_id=note.id,
+        )
+        granted_temp_bonus = True
+
     db.session.commit()
 
+    success_msg = f"{len(stored_entries)} adet PDF başarıyla yüklendi! Yönetici onayından sonra yayınlanacaktır."
+    if granted_temp_bonus:
+        success_msg += " İlk notunuzu paylaştığınız için geçici +5 indirme hakkı tanımlandı!"
+
     if 'text/html' in request.headers.get('Accept', '') and request.headers.get('X-Requested-With') != 'XMLHttpRequest':
-        flash('Ders notunuz başarıyla kaydedildi! Yönetici onayından sonra platformda yayınlanacaktır.', 'success')
+        flash(success_msg, 'success')
         return redirect(url_for('index'))
 
     return jsonify({
         'success': True,
-        'message': f"{len(stored_entries)} adet PDF başarıyla yüklendi! Yönetici onayından sonra yayınlanacaktır.",
+        'message': success_msg,
         'note_id': note.id,
         'page_count': note.page_count,
         'file_count': len(stored_entries),
+        'download_unlocked': True,
+        'credits': current_user.download_credits if current_user else 0,
     }), 201
 
 
@@ -978,8 +1929,11 @@ def api_add_comment(id):
         flash('Not bulunamadı.', 'danger')
         return redirect(url_for('index'))
 
+    current_user = get_current_user()
     data = request.get_json(silent=True) or request.form
-    author_name = data.get('author_name', '').strip() or 'Anonim Öğrenci'
+    author_name = data.get('author_name', '').strip()
+    if not author_name:
+        author_name = current_user.full_name if current_user else 'Anonim Öğrenci'
     content = data.get('content', '').strip()
 
     if not content:
@@ -988,22 +1942,52 @@ def api_add_comment(id):
         flash('Lütfen bir yorum veya değerlendirme yazınız.', 'warning')
         return redirect(url_for('note_detail', id=id) + '#commentsSection')
 
+    already_reviewed = bool(
+        current_user and Comment.query.filter_by(note_id=note.id, user_id=current_user.id).first()
+    )
+
     comment = Comment(
         note_id=note.id,
         author_name=author_name[:80],
-        content=content[:1000]
+        content=content[:1000],
+        user_id=current_user.id if current_user else None,
     )
     db.session.add(comment)
+
+    review_bonus_granted = False
+    if (
+        current_user
+        and note.user_id != current_user.id
+        and len(content) >= 10
+        and (current_user.review_credit_count or 0) < 5
+        and not already_reviewed
+    ):
+        current_user.download_credits = (current_user.download_credits or 0) + 1
+        current_user.review_credit_count = (current_user.review_credit_count or 0) + 1
+        record_credit_tx(
+            current_user,
+            1,
+            f"Not değerlendirmesi bonusu ({note.course_code}) [{current_user.review_credit_count}/5]",
+            note_id=note.id,
+        )
+        review_bonus_granted = True
+
     db.session.commit()
+
+    success_msg = 'Yorumunuz başarıyla paylaşıldı!'
+    if review_bonus_granted:
+        success_msg += f' +1 indirme hakkı kazandınız ({current_user.review_credit_count}/5).'
 
     if is_ajax:
         return jsonify({
             'success': True,
-            'message': 'Yorumunuz başarıyla paylaşıldı!',
+            'message': success_msg,
+            'review_bonus_granted': review_bonus_granted,
+            'credits': current_user.download_credits if current_user else None,
             'comment': comment.to_dict()
         })
 
-    flash('Yorumunuz başarıyla paylaşıldı!', 'success')
+    flash(success_msg, 'success')
     return redirect(url_for('note_detail', id=id) + '#commentsSection')
 
 
@@ -1013,13 +1997,18 @@ def api_notes():
     query = Note.query.filter_by(is_approved=True)
 
     search_q = request.args.get('q', '').strip()
+    university = request.args.get('university', '').strip()
+    faculty = request.args.get('faculty', '').strip()
     department = request.args.get('department', '').strip()
     course_code = request.args.get('course_code', '').strip().upper()
     class_level = request.args.get('class_level', '').strip()
     exam_type = request.args.get('exam_type', '').strip()
     sort_by = request.args.get('sort', 'newest').strip()
 
-    query = _apply_note_filters(query, search_q, department, class_level, exam_type, course_code)
+    query = _apply_note_filters(
+        query, search_q, department, class_level, exam_type, course_code,
+        university=university, faculty=faculty
+    )
     query = _apply_note_sort(query, sort_by)
 
     notes = query.all()
@@ -1033,24 +2022,44 @@ def api_notes():
 @app.route('/api/requests', methods=['POST'])
 def api_create_request():
     """Not isteği panosuna yeni istek ekler."""
+    current_user = get_current_user()
     data = request.get_json(silent=True) or request.form
     title = str(data.get('title', '')).strip()
+    university = str(data.get('university', '')).strip()
+    faculty = str(data.get('faculty', '')).strip()
     department = str(data.get('department', '')).strip()
     course_code = str(data.get('course_code', '')).strip().upper()
     course_name = str(data.get('course_name', '')).strip()
     class_level_raw = str(data.get('class_level', '')).strip()
     exam_type = str(data.get('exam_type', 'Genel')).strip() or 'Genel'
     description = str(data.get('description', '')).strip()
-    requester_name = str(data.get('requester_name', '')).strip() or 'Anonim Öğrenci'
+    requester_name = str(data.get('requester_name', '')).strip()
+    if not requester_name:
+        requester_name = current_user.full_name if current_user else 'Anonim Öğrenci'
 
-    matched = find_course(course_code) or find_course(course_name)
+    department_explicit = bool(department)
+    if not university:
+        university = current_user.university if current_user else 'Selçuk Üniversitesi'
+    if not faculty:
+        faculty = current_user.faculty if current_user else 'Teknoloji Fakültesi'
+    if not department and current_user and current_user.department:
+        department = current_user.department
+
+    matched = _find_course_in_scope(
+        university=university,
+        faculty=faculty,
+        department=department,
+        course_code=course_code,
+        course_name=course_name,
+        department_explicit=department_explicit,
+    )
     if matched:
         if not course_code:
             course_code = matched['code']
         if not course_name:
             course_name = matched['name']
         if not department:
-            department = matched['department_name']
+            department = matched.get('department_name') or matched.get('department', '')
         if not class_level_raw:
             class_level_raw = str(matched['class_level'])
 
@@ -1067,19 +2076,21 @@ def api_create_request():
 
     try:
         class_level = int(class_level_raw)
-        if class_level not in (1, 2, 3, 4):
+        if class_level not in (1, 2, 3, 4, 5, 6):
             raise ValueError()
     except ValueError:
         if _is_json_request() and request.is_json:
-            return jsonify({'success': False, 'message': 'Geçerli bir sınıf seçiniz (1-4).'}), 400
-        flash('Geçerli bir sınıf seçiniz (1-4).', 'warning')
+            return jsonify({'success': False, 'message': 'Geçerli bir sınıf seçiniz (1-6).'}), 400
+        flash('Geçerli bir sınıf seçiniz (1-6).', 'warning')
         return redirect(url_for('requests_page'))
 
     if exam_type not in ('Vize', 'Final', 'Genel'):
         exam_type = 'Genel'
 
     note_req = NoteRequest(
-        department=department[:100],
+        university=university[:150],
+        faculty=faculty[:150],
+        department=department[:150],
         course_code=course_code[:20],
         course_name=course_name[:150],
         class_level=class_level,
@@ -1087,6 +2098,7 @@ def api_create_request():
         title=title[:200],
         description=description[:1000] if description else None,
         requester_name=requester_name[:80],
+        user_id=current_user.id if current_user else None,
         want_count=1,
         is_fulfilled=False,
     )
@@ -1193,15 +2205,60 @@ def format_storage_size(num_bytes: int) -> str:
     return f"{size:.2f} TB"
 
 
+def _filter_query_by_moderator_scope(query, model_cls, user: User | None):
+    if is_super_admin():
+        return query
+    if not user or not user.is_moderator:
+        return query.filter(text('1 = 0'))
+    if user.mod_university:
+        query = query.filter(model_cls.university == user.mod_university)
+    if user.mod_faculty:
+        query = query.filter(model_cls.faculty == user.mod_faculty)
+    if user.mod_department:
+        query = query.filter(model_cls.department == user.mod_department)
+    return query
+
+
 @app.route('/admin')
-@admin_required
+@staff_required
 def admin_dashboard():
-    """Yönetici Kontrol Paneli: Onay bekleyen, yayındaki, şikayet edilen notlar, yorumlar ve istekler."""
-    pending_notes = Note.query.filter_by(is_approved=False).order_by(desc(Note.created_at)).all()
-    approved_notes = Note.query.filter_by(is_approved=True).order_by(desc(Note.created_at)).all()
-    reported_notes = Note.query.filter(Note.report_count > 0).order_by(desc(Note.report_count)).all()
-    recent_comments = Comment.query.order_by(desc(Comment.created_at)).limit(50).all()
-    all_requests = NoteRequest.query.order_by(NoteRequest.is_fulfilled.asc(), desc(NoteRequest.created_at)).limit(50).all()
+    """Yönetici ve Alt Moderatör Kontrol Paneli."""
+    current_user = get_current_user()
+    super_admin = is_super_admin()
+
+    pending_q = _filter_query_by_moderator_scope(Note.query.filter_by(is_approved=False), Note, current_user)
+    approved_q = _filter_query_by_moderator_scope(Note.query.filter_by(is_approved=True), Note, current_user)
+    reported_q = _filter_query_by_moderator_scope(Note.query.filter(Note.report_count > 0), Note, current_user)
+    requests_q = _filter_query_by_moderator_scope(NoteRequest.query, NoteRequest, current_user)
+    courses_q = _filter_query_by_moderator_scope(Course.query, Course, current_user)
+
+    pending_notes = pending_q.order_by(desc(Note.created_at)).all()
+    approved_notes = approved_q.order_by(desc(Note.created_at)).all()
+    reported_notes = reported_q.order_by(desc(Note.report_count)).all()
+    all_requests = requests_q.order_by(NoteRequest.is_fulfilled.asc(), desc(NoteRequest.created_at)).limit(50).all()
+
+    pending_courses = courses_q.filter(Course.is_approved == False).order_by(desc(Course.created_at)).all()
+    approved_courses = courses_q.filter(Course.is_approved == True).order_by(Course.university.asc(), Course.department.asc(), Course.code.asc()).limit(150).all()
+
+    if super_admin:
+        recent_comments = Comment.query.order_by(desc(Comment.created_at)).limit(50).all()
+        users_list = User.query.order_by(desc(User.created_at)).limit(500).all()
+        users_count = User.query.count()
+    else:
+        recent_comments = (
+            _filter_query_by_moderator_scope(
+                Comment.query.join(Note, Comment.note_id == Note.id),
+                Note,
+                current_user,
+            )
+            .order_by(desc(Comment.created_at))
+            .limit(50)
+            .all()
+        )
+        users_list = []
+        users_count = 0
+
+    academic_catalog = get_academic_catalog_tree()
 
     all_notes = pending_notes + approved_notes
     total_pdf_bytes = 0
@@ -1223,19 +2280,27 @@ def admin_dashboard():
         reported_notes=reported_notes,
         comments=recent_comments,
         requests_list=all_requests,
+        users_list=users_list,
+        pending_courses=pending_courses,
+        approved_courses=approved_courses,
         departments=DEPARTMENTS,
+        academic_catalog=academic_catalog,
         pending_count=len(pending_notes),
         approved_count=len(approved_notes),
         reported_count=len(reported_notes),
         comments_count=len(recent_comments),
         requests_count=len(all_requests),
+        pending_courses_count=len(pending_courses),
+        universities_count=len(academic_catalog),
+        users_count=users_count,
         total_pdf_size_formatted=total_pdf_size_formatted,
         total_pdf_files=total_pdf_files,
+        mod_scope_label=current_user.mod_scope_label if (current_user and current_user.is_moderator and not super_admin) else "",
     )
 
 
 @app.route('/admin/comments/<int:id>/delete', methods=['POST'])
-@admin_required
+@staff_required
 def admin_delete_comment(id):
     """Uygunsuz yorumu siler."""
     next_url = request.form.get('next') or request.args.get('next')
@@ -1246,6 +2311,10 @@ def admin_delete_comment(id):
     if not comment:
         flash('Yorum bulunamadı.', 'danger')
         return redirect(target_url)
+
+    note = db.session.get(Note, comment.note_id)
+    if note and not can_moderate_scope(note.university, note.faculty, note.department):
+        abort(403)
 
     db.session.delete(comment)
     db.session.commit()
@@ -1259,6 +2328,14 @@ def _sync_fulfilled_request_on_approve(note: Note) -> None:
         if req_obj:
             req_obj.is_fulfilled = True
             req_obj.fulfilled_note_id = note.id
+            if req_obj.user_id and req_obj.user_id != note.user_id:
+                create_notification(
+                    req_obj.user_id,
+                    'Not İsteğiniz Karşılandı',
+                    f'"{req_obj.title}" isteğiniz için yüklenen not onaylanıp yayınlandı.',
+                    kind='success',
+                    link_url=url_for('note_detail', id=note.id),
+                )
 
 
 def _reopen_fulfilled_request_if_needed(note: Note) -> None:
@@ -1269,32 +2346,99 @@ def _reopen_fulfilled_request_if_needed(note: Note) -> None:
             req_obj.fulfilled_note_id = None
 
 
+def _on_note_approved(note: Note) -> None:
+    """Not onaylandığında kredi ödüllendirir, dersi havuza ekler, istek ve sınav takvimi bildirimlerini oluşturur."""
+    _sync_fulfilled_request_on_approve(note)
+    _ensure_course_in_catalog(note)
+
+    if note.user_id and not note.credit_awarded:
+        uploader = db.session.get(User, note.user_id)
+        if uploader:
+            if uploader.first_upload_note_id == note.id:
+                # İlk notun geçici 5 hakkı kalıcı hale getirilir
+                note.credit_awarded = True
+                uploader.first_upload_note_id = None
+                create_notification(
+                    uploader.id,
+                    'İlk Notunuz Onaylandı!',
+                    f'"{note.title}" ({note.course_code}) onaylandı. İlk paylaşımınızdan kazandığınız 5 indirme hakkı kalıcı hale geldi.',
+                    kind='success',
+                    link_url=url_for('note_detail', id=note.id),
+                )
+            else:
+                uploader.download_credits = (uploader.download_credits or 0) + 5
+                note.credit_awarded = True
+                record_credit_tx(
+                    uploader,
+                    5,
+                    f"Onaylı not bonusu ({note.course_code} - {note.title[:60]})",
+                    note_id=note.id,
+                )
+                create_notification(
+                    uploader.id,
+                    'Notunuz Onaylandı (+5 Hak)!',
+                    f'"{note.title}" ({note.course_code}) onaylandı ve hesabınıza +5 indirme hakkı tanımlandı.',
+                    kind='success',
+                    link_url=url_for('note_detail', id=note.id),
+                )
+
+    # Yaklaşan sınavı olan öğrencilere eşleşen ders bildirimi
+    today_d = date.today()
+    upcoming = ExamSchedule.query.filter(ExamSchedule.exam_date >= today_d).all()
+    notified_users: set[int] = set()
+    note_code_f = tr_fold(note.course_code)
+    note_name_f = tr_fold(note.course_name)
+
+    for ex in upcoming:
+        if ex.user_id == note.user_id or ex.user_id in notified_users:
+            continue
+        ex_code_f = tr_fold(ex.course_code or '')
+        ex_name_f = tr_fold(ex.course_name or '')
+        code_match = bool(ex_code_f and note_code_f != 'genel' and ex_code_f == note_code_f)
+        name_match = bool(ex_name_f and (ex_name_f in note_name_f or note_name_f in ex_name_f))
+        if code_match or name_match:
+            notified_users.add(ex.user_id)
+            create_notification(
+                ex.user_id,
+                f'Sınav Dersinize Yeni Not: {note.course_name}',
+                f'Takviminizdeki "{ex.course_name}" ({ex.exam_type}) sınavı için yeni bir not yayınlandı: {note.title}',
+                kind='exam',
+                link_url=url_for('note_detail', id=note.id),
+            )
+
+
 @app.route('/admin/notes/<int:id>/approve', methods=['POST'])
-@admin_required
+@staff_required
 def admin_approve_note(id):
-    """Notu onaylar, bağlı istek varsa karşılandı işaretler ve sitede yayınlar."""
+    """Notu onaylar, bağlı istek varsa karşılandı işaretler, kredi ve bildirimleri işler."""
     note = db.session.get(Note, id)
     if not note:
         flash('Not bulunamadı.', 'danger')
         return redirect(url_for('admin_dashboard'))
+    if not can_moderate_scope(note.university, note.faculty, note.department):
+        abort(403)
 
     note.is_approved = True
-    _sync_fulfilled_request_on_approve(note)
+    _on_note_approved(note)
     db.session.commit()
     flash(f'"{note.title}" ({note.course_code}) onaylandı ve yayına alındı.', 'success')
     return redirect(url_for('admin_dashboard'))
 
 
 @app.route('/admin/notes/<int:id>/edit', methods=['POST'])
-@admin_required
+@staff_required
 def admin_edit_note(id):
-    """Yöneticinin not bilgilerini (başlık, bölüm, ders kodu/adı, sınıf, sınav türü, açıklama) düzenlemesini sağlar."""
+    """Yöneticinin veya kapsam moderatörünün not bilgilerini düzenlemesini sağlar."""
     note = db.session.get(Note, id)
     if not note:
         flash('Not bulunamadı.', 'danger')
         return redirect(url_for('admin_dashboard'))
+    if not can_moderate_scope(note.university, note.faculty, note.department):
+        abort(403)
 
     title = request.form.get('title', '').strip()
+    university = request.form.get('university', '').strip() or note.university or 'Selçuk Üniversitesi'
+    faculty = request.form.get('faculty', '').strip() or note.faculty or 'Teknoloji Fakültesi'
     department = request.form.get('department', '').strip()
     course_code = request.form.get('course_code', '').strip().upper()
     course_name = request.form.get('course_name', '').strip()
@@ -1309,7 +2453,7 @@ def admin_edit_note(id):
 
     try:
         class_level = int(class_level_raw)
-        if class_level not in (1, 2, 3, 4):
+        if class_level not in (1, 2, 3, 4, 5, 6):
             raise ValueError()
     except ValueError:
         flash('Geçersiz sınıf düzeyi.', 'warning')
@@ -1319,8 +2463,13 @@ def admin_edit_note(id):
         flash('Geçersiz sınav türü.', 'warning')
         return redirect(url_for('admin_dashboard'))
 
+    if not can_moderate_scope(university, faculty, department):
+        abort(403)
+
     note.title = title[:200]
-    note.department = department[:100]
+    note.university = university[:150]
+    note.faculty = faculty[:150]
+    note.department = department[:150]
     note.course_code = course_code[:20]
     note.course_name = course_name[:150]
     note.class_level = class_level
@@ -1329,7 +2478,7 @@ def admin_edit_note(id):
 
     if approve_on_save:
         note.is_approved = True
-        _sync_fulfilled_request_on_approve(note)
+        _on_note_approved(note)
 
     db.session.commit()
     flash(
@@ -1340,13 +2489,15 @@ def admin_edit_note(id):
 
 
 @app.route('/admin/notes/<int:id>/unapprove', methods=['POST'])
-@admin_required
+@staff_required
 def admin_unapprove_note(id):
     """Onaylanmış notu yayından çekip tekrar beklemeye alır."""
     note = db.session.get(Note, id)
     if not note:
         flash('Not bulunamadı.', 'danger')
         return redirect(url_for('admin_dashboard'))
+    if not can_moderate_scope(note.university, note.faculty, note.department):
+        abort(403)
 
     note.is_approved = False
     _reopen_fulfilled_request_if_needed(note)
@@ -1356,13 +2507,15 @@ def admin_unapprove_note(id):
 
 
 @app.route('/admin/notes/<int:id>/clear-reports', methods=['POST'])
-@admin_required
+@staff_required
 def admin_clear_reports(id):
     """İncelenen notun şikayet kayıtlarını ve sayacını sıfırlar."""
     note = db.session.get(Note, id)
     if not note:
         flash('Not bulunamadı.', 'danger')
         return redirect(url_for('admin_dashboard'))
+    if not can_moderate_scope(note.university, note.faculty, note.department):
+        abort(403)
 
     NoteReport.query.filter_by(note_id=note.id).delete()
     note.report_count = 0
@@ -1373,13 +2526,35 @@ def admin_clear_reports(id):
 
 @app.route('/admin/notes/<int:id>/reject', methods=['POST'])
 @app.route('/admin/notes/<int:id>/delete', methods=['POST'])
-@admin_required
+@staff_required
 def admin_delete_note(id):
-    """Notu, küçük resmini ve PDF dosyasını sistemden kalıcı olarak siler."""
+    """Notu, küçük resmini ve PDF dosyasını sistemden kalıcı olarak siler; ilk onaylanmamış notsa geçici 5 hakkı geri alır."""
     note = db.session.get(Note, id)
     if not note:
         flash('Not bulunamadı.', 'danger')
         return redirect(url_for('admin_dashboard'))
+    if not can_moderate_scope(note.university, note.faculty, note.department):
+        abort(403)
+
+    if not note.is_approved and note.user_id:
+        uploader = db.session.get(User, note.user_id)
+        if uploader and uploader.first_upload_note_id == note.id:
+            uploader.download_credits = max(0, (uploader.download_credits or 0) - 5)
+            uploader.first_upload_bonus_granted = False
+            uploader.first_upload_note_id = None
+            record_credit_tx(
+                uploader,
+                -5,
+                f"İlk not onaylanmadan reddedildiği için geçici hak geri alındı ({note.course_code})",
+                note_id=note.id,
+            )
+            create_notification(
+                uploader.id,
+                'Paylaşılan Not Reddedildi',
+                f'"{note.title}" onaylanmadığı için geçici 5 indirme hakkı geri alındı. Yeni bir not yükleyerek tekrar hak kazanabilirsiniz.',
+                kind='warning',
+                link_url=url_for('upload_page'),
+            )
 
     for nf in note.files:
         storage.delete_stored_file(app, nf.file_path)
@@ -1396,7 +2571,7 @@ def admin_delete_note(id):
 
 
 @app.route('/admin/requests/<int:id>/delete', methods=['POST'])
-@admin_required
+@staff_required
 def admin_delete_request(id):
     """Uygunsuz not isteğini siler."""
     next_url = request.form.get('next') or request.args.get('next')
@@ -1407,10 +2582,356 @@ def admin_delete_request(id):
     if not req_obj:
         flash('Not isteği bulunamadı.', 'danger')
         return redirect(target_url)
+    if not can_moderate_scope(req_obj.university, req_obj.faculty, req_obj.department):
+        abort(403)
 
     db.session.delete(req_obj)
     db.session.commit()
     flash('Not isteği sistemden silindi.', 'info')
+    return redirect(target_url)
+
+
+# ==========================================
+# YÖNETİCİ / MODERATÖR DERS HAVUZU & ROL YÖNETİMİ
+# ==========================================
+
+@app.route('/admin/courses/add', methods=['POST'])
+@staff_required
+def admin_add_course():
+    """Ders havuzuna doğrudan onaylı ders ekler."""
+    target_url = url_for('admin_dashboard') + '#tab-courses'
+    university = request.form.get('university', '').strip() or 'Selçuk Üniversitesi'
+    faculty = request.form.get('faculty', '').strip() or 'Teknoloji Fakültesi'
+    department = request.form.get('department', '').strip()
+    code = request.form.get('code', '').strip().upper() or 'GENEL'
+    name = request.form.get('name', '').strip()
+    class_level = request.form.get('class_level', type=int) or 1
+    semester = request.form.get('semester', type=int) or max(1, (class_level - 1) * 2 + 1)
+
+    if not department or not name:
+        flash('Bölüm ve ders adı boş bırakılamaz.', 'warning')
+        return redirect(target_url)
+    if class_level not in (1, 2, 3, 4, 5, 6):
+        flash('Geçersiz sınıf düzeyi.', 'warning')
+        return redirect(target_url)
+    if not can_moderate_scope(university, faculty, department):
+        abort(403)
+
+    for existing in _get_merged_courses(university=university, faculty=faculty, dept=department):
+        if tr_fold(existing['name']) == tr_fold(name) or (code != 'GENEL' and tr_fold(existing['code']) == tr_fold(code)):
+            flash('Bu ders seçili bölümün ders havuzunda zaten mevcut.', 'warning')
+            return redirect(target_url)
+
+    db.session.add(Course(
+        university=university[:150],
+        faculty=faculty[:150],
+        department=department[:150],
+        code=code[:30],
+        name=name[:150],
+        class_level=class_level,
+        semester=semester,
+        is_approved=True,
+    ))
+    db.session.commit()
+    flash(f'"{name}" ({code}) ders havuzuna eklendi.', 'success')
+    return redirect(target_url)
+
+
+@app.route('/admin/courses/<int:id>/approve', methods=['POST'])
+@staff_required
+def admin_approve_course(id):
+    """Öğrenci tarafından önerilen dersi onaylar."""
+    target_url = url_for('admin_dashboard') + '#tab-courses'
+    course = db.session.get(Course, id)
+    if not course:
+        flash('Ders bulunamadı.', 'danger')
+        return redirect(target_url)
+    if not can_moderate_scope(course.university, course.faculty, course.department):
+        abort(403)
+
+    course.is_approved = True
+    if course.suggested_by_user_id:
+        create_notification(
+            course.suggested_by_user_id,
+            'Ders Öneriniz Onaylandı',
+            f'Önerdiğiniz "{course.name}" ({course.code}) dersi {course.department} ders havuzuna eklendi.',
+            kind='success',
+            link_url=url_for('upload_page'),
+        )
+    db.session.commit()
+    flash(f'"{course.name}" dersi onaylandı ve havuza eklendi.', 'success')
+    return redirect(target_url)
+
+
+@app.route('/admin/courses/<int:id>/delete', methods=['POST'])
+@staff_required
+def admin_delete_course(id):
+    """Önerilen veya havuzdaki bir dersi siler."""
+    target_url = url_for('admin_dashboard') + '#tab-courses'
+    course = db.session.get(Course, id)
+    if not course:
+        flash('Ders bulunamadı.', 'danger')
+        return redirect(target_url)
+    if not can_moderate_scope(course.university, course.faculty, course.department):
+        abort(403)
+
+    cname = course.name
+    db.session.delete(course)
+    db.session.commit()
+    flash(f'"{cname}" ders havuzundan silindi.', 'info')
+    return redirect(target_url)
+
+
+@app.route('/admin/users/<int:id>/role', methods=['POST'])
+@admin_required
+def admin_update_user_role(id):
+    """Süper yöneticinin üyelere Alt Moderatör (Fakülte/Bölüm Temsilcisi) yetkisi vermesini veya almasını sağlar."""
+    target_url = url_for('admin_dashboard') + '#tab-users'
+    user = db.session.get(User, id)
+    if not user:
+        flash('Kullanıcı bulunamadı.', 'danger')
+        return redirect(target_url)
+
+    role = request.form.get('role', 'student').strip()
+    mod_university = request.form.get('mod_university', '').strip()
+    mod_faculty = request.form.get('mod_faculty', '').strip()
+    mod_department = request.form.get('mod_department', '').strip()
+
+    if role not in ('student', 'moderator'):
+        flash('Geçersiz rol seçimi.', 'warning')
+        return redirect(target_url)
+
+    if role == 'moderator':
+        if not mod_university or not mod_faculty:
+            flash('Alt moderatör yetkisi için üniversite ve fakülte seçilmelidir.', 'warning')
+            return redirect(target_url)
+        user.role = 'moderator'
+        user.mod_university = mod_university[:150]
+        user.mod_faculty = mod_faculty[:150]
+        user.mod_department = mod_department[:150] if mod_department else None
+        create_notification(
+            user.id,
+            'Fakülte / Bölüm Temsilcisi Yetkisi Verildi',
+            f'Size "{user.mod_scope_label}" kapsamı için Alt Moderatör yetkisi tanımlandı. Artık Yönetim Panelinden bu kapsamdaki notları inceleyip onaylayabilirsiniz.',
+            kind='info',
+            link_url=url_for('admin_dashboard'),
+        )
+        flash(f'@{user.username} için "{user.mod_scope_label}" alt moderatör yetkisi tanımlandı.', 'success')
+    else:
+        user.role = 'student'
+        user.mod_university = None
+        user.mod_faculty = None
+        user.mod_department = None
+        create_notification(
+            user.id,
+            'Moderatör Yetkisi Güncellendi',
+            'Hesabınızın moderatör yetkisi sonlandırıldı ve standart öğrenci rolüne döndürüldü.',
+            kind='info',
+        )
+        flash(f'@{user.username} standart öğrenci rolüne döndürüldü.', 'info')
+
+    db.session.commit()
+    return redirect(target_url)
+
+
+@app.route('/admin/users/<int:id>/credits', methods=['POST'])
+@admin_required
+def admin_update_user_credits(id):
+    """Süper yöneticinin kayıtlı öğrencilerin indirme hakkını (kredisini) görüntüleyip düzenlemesini sağlar."""
+    target_url = url_for('admin_dashboard') + '#tab-users'
+    user = db.session.get(User, id)
+    if not user:
+        flash('Kullanıcı bulunamadı.', 'danger')
+        return redirect(target_url)
+
+    mode = request.form.get('mode', 'set').strip()
+    old_credits = int(user.download_credits or 0)
+
+    if mode == 'add':
+        delta = request.form.get('delta', type=int)
+        if delta is None:
+            flash('Geçerli bir kredi miktarı giriniz.', 'warning')
+            return redirect(target_url)
+        new_credits = max(0, min(9999, old_credits + delta))
+    else:
+        credits_val = request.form.get('credits', type=int)
+        if credits_val is None or credits_val < 0:
+            flash('Kredi miktarı 0 veya pozitif bir tam sayı olmalıdır.', 'warning')
+            return redirect(target_url)
+        new_credits = min(9999, credits_val)
+
+    actual_delta = new_credits - old_credits
+    if actual_delta == 0:
+        flash(f'@{user.username} kullanıcısının bakiyesi zaten {new_credits} hak.', 'info')
+        return redirect(target_url)
+
+    user.download_credits = new_credits
+    sign = '+' if actual_delta > 0 else ''
+    record_credit_tx(
+        user,
+        actual_delta,
+        f"Yönetici tarafından indirme hakkı güncellendi ({sign}{actual_delta})",
+    )
+    if actual_delta > 0:
+        create_notification(
+            user.id,
+            'Hesabınıza İndirme Hakkı Tanımlandı!',
+            f'Yönetici tarafından hesabınıza +{actual_delta} indirme hakkı eklendi. Güncel bakiyeniz: {new_credits} hak.',
+            kind='success',
+            link_url=url_for('profile'),
+        )
+
+    db.session.commit()
+    flash(f'@{user.username} ({user.full_name}) indirme hakkı {old_credits} -> {new_credits} olarak güncellendi.', 'success')
+    return redirect(target_url)
+
+
+# ==========================================
+# YÖNETİCİ AKADEMİK KATALOG YÖNETİMİ
+# ==========================================
+
+@app.route('/admin/universities/add', methods=['POST'])
+@admin_required
+def admin_add_university():
+    """Admin panelinden sisteme yeni üniversite ekler."""
+    target_url = url_for('admin_dashboard') + '#tab-catalog'
+    name = request.form.get('name', '').strip()
+    city = request.form.get('city', '').strip()
+    short_name = request.form.get('short_name', '').strip()
+
+    if not name or len(name) < 3:
+        flash('Lütfen geçerli bir üniversite adı giriniz (en az 3 karakter).', 'warning')
+        return redirect(target_url)
+
+    folded_name = tr_fold(name)
+    for existing in University.query.all():
+        if tr_fold(existing.name) == folded_name:
+            flash(f'"{existing.name}" zaten sistemde kayıtlı.', 'warning')
+            return redirect(target_url)
+
+    uni = University(
+        name=name[:150],
+        city=city[:80] if city else None,
+        short_name=short_name[:40] if short_name else None,
+    )
+    db.session.add(uni)
+    db.session.commit()
+    flash(f'"{uni.name}" sisteme eklendi. Şimdi fakülte ve bölümlerini ekleyebilirsiniz.', 'success')
+    return redirect(target_url)
+
+
+@app.route('/admin/universities/<int:id>/delete', methods=['POST'])
+@admin_required
+def admin_delete_university(id):
+    """Üniversiteyi ve bağlı fakülte/bölümleri siler (son kalan üniversite silinemez)."""
+    target_url = url_for('admin_dashboard') + '#tab-catalog'
+    uni = db.session.get(University, id)
+    if not uni:
+        flash('Üniversite bulunamadı.', 'danger')
+        return redirect(target_url)
+
+    if University.query.count() <= 1:
+        flash('Sistemde en az bir üniversite kalmalıdır.', 'warning')
+        return redirect(target_url)
+
+    uni_name = uni.name
+    db.session.delete(uni)
+    db.session.commit()
+    flash(f'"{uni_name}" ve bağlı fakülteleri katalogdan silindi.', 'info')
+    return redirect(target_url)
+
+
+@app.route('/admin/faculties/add', methods=['POST'])
+@admin_required
+def admin_add_faculty():
+    """Seçili üniversiteye yeni fakülte ekler."""
+    target_url = url_for('admin_dashboard') + '#tab-catalog'
+    university_id = request.form.get('university_id', type=int)
+    name = request.form.get('name', '').strip()
+
+    uni = db.session.get(University, university_id) if university_id else None
+    if not uni:
+        flash('Lütfen geçerli bir üniversite seçiniz.', 'warning')
+        return redirect(target_url)
+
+    if not name or len(name) < 3:
+        flash('Lütfen geçerli bir fakülte adı giriniz.', 'warning')
+        return redirect(target_url)
+
+    folded_name = tr_fold(name)
+    for existing in Faculty.query.filter_by(university_id=uni.id).all():
+        if tr_fold(existing.name) == folded_name:
+            flash(f'"{existing.name}" fakültesi {uni.name} içinde zaten kayıtlı.', 'warning')
+            return redirect(target_url)
+
+    fac = Faculty(university_id=uni.id, name=name[:150])
+    db.session.add(fac)
+    db.session.commit()
+    flash(f'"{fac.name}" ({uni.name}) eklendi.', 'success')
+    return redirect(target_url)
+
+
+@app.route('/admin/faculties/<int:id>/delete', methods=['POST'])
+@admin_required
+def admin_delete_faculty(id):
+    """Fakülteyi ve bağlı bölümlerini katalogdan siler."""
+    target_url = url_for('admin_dashboard') + '#tab-catalog'
+    fac = db.session.get(Faculty, id)
+    if not fac:
+        flash('Fakülte bulunamadı.', 'danger')
+        return redirect(target_url)
+
+    fac_name = fac.name
+    db.session.delete(fac)
+    db.session.commit()
+    flash(f'"{fac_name}" fakültesi katalogdan silindi.', 'info')
+    return redirect(target_url)
+
+
+@app.route('/admin/departments/add', methods=['POST'])
+@admin_required
+def admin_add_department():
+    """Seçili fakülteye yeni bölüm ekler."""
+    target_url = url_for('admin_dashboard') + '#tab-catalog'
+    faculty_id = request.form.get('faculty_id', type=int)
+    name = request.form.get('name', '').strip()
+
+    fac = db.session.get(Faculty, faculty_id) if faculty_id else None
+    if not fac:
+        flash('Lütfen geçerli bir fakülte seçiniz.', 'warning')
+        return redirect(target_url)
+
+    if not name or len(name) < 2:
+        flash('Lütfen geçerli bir bölüm adı giriniz.', 'warning')
+        return redirect(target_url)
+
+    folded_name = tr_fold(name)
+    for existing in Department.query.filter_by(faculty_id=fac.id).all():
+        if tr_fold(existing.name) == folded_name:
+            flash(f'"{existing.name}" bölümü {fac.name} içinde zaten kayıtlı.', 'warning')
+            return redirect(target_url)
+
+    dept = Department(faculty_id=fac.id, name=name[:150])
+    db.session.add(dept)
+    db.session.commit()
+    flash(f'"{dept.name}" bölümü ({fac.name}) eklendi.', 'success')
+    return redirect(target_url)
+
+
+@app.route('/admin/departments/<int:id>/delete', methods=['POST'])
+@admin_required
+def admin_delete_department(id):
+    """Bölümü katalogdan siler."""
+    target_url = url_for('admin_dashboard') + '#tab-catalog'
+    dept = db.session.get(Department, id)
+    if not dept:
+        flash('Bölüm bulunamadı.', 'danger')
+        return redirect(target_url)
+
+    dept_name = dept.name
+    db.session.delete(dept)
+    db.session.commit()
+    flash(f'"{dept_name}" bölümü katalogdan silindi.', 'info')
     return redirect(target_url)
 
 
@@ -1436,7 +2957,11 @@ def page_not_found(e):
 
 # Uygulama başlangıcında tabloları ve eksik kolonları doğrula
 with app.app_context():
-    ensure_schema(app)
+    try:
+        ensure_schema(app)
+    except Exception as e:
+        db.session.rollback()
+        app.logger.warning(f"Başlangıç şema kontrolü atlandı: {e}")
     if os.environ.get('AUTO_SEED') == '1':
         try:
             if Note.query.count() == 0:

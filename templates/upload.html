@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Ders Notu Paylaş • Selçuk Üniversitesi Teknoloji Fakültesi{% endblock %}
+{% block title %}Ders Notu Paylaş • Açık Not Havuzu{% endblock %}
 
 {% block content %}
 <section class="py-5">
@@ -14,9 +14,25 @@
                 </a>
                 <h1 class="h2 fw-bold text-dark">Ders Notu & Kaynak Paylaş</h1>
                 <p class="text-muted">
-                    Hazırladığın ders özetlerini, formül kartlarını ve çözümlü soruları paylaşarak Selçuk Üniversitesi Teknoloji Fakültesi öğrencileri arasındaki dayanışmaya güç kat.
+                    Hazırladığın ders özetlerini, formül kartlarını ve çözümlü soruları paylaşarak üniversite öğrencileri arasındaki dayanışmaya güç kat.
                 </p>
             </div>
+
+            {% if current_user and not current_user.first_upload_bonus_granted %}
+            <div class="alert alert-warning border rounded-4 p-3 mb-4 d-flex align-items-start gap-3 shadow-sm">
+                <i class="fa-solid fa-coins fs-4 text-warning mt-1"></i>
+                <div class="small">
+                    <strong>İlk Paylaşım Bonusu (+5 Hak):</strong> İlk ders notunuzu yüklediğiniz anda onay beklemeden geçici <strong>+5 indirme hakkı</strong> kazanırsınız. Sonrasında onaylanan her notunuz için de <strong>+5 indirme hakkı</strong> tanımlanır!
+                </div>
+            </div>
+            {% elif current_user %}
+            <div class="alert alert-info border rounded-4 p-3 mb-4 d-flex align-items-start gap-3 shadow-sm">
+                <i class="fa-solid fa-coins fs-4 text-teal mt-1"></i>
+                <div class="small">
+                    <strong>Mevcut Bakiyeniz: {{ user_credits }} İndirme Hakkı.</strong> Paylaştığınız not yönetici veya fakülte temsilcisi tarafından onaylandığında hesabınıza <strong>+5 indirme hakkı</strong> eklenir.
+                </div>
+            </div>
+            {% endif %}
 
             {% if target_request %}
             <div class="alert alert-info border rounded-4 p-3 mb-4 d-flex align-items-start gap-3 shadow-sm">
@@ -82,17 +98,33 @@
                         </div>
                     </div>
 
-                    <!-- BÖLÜM VE ARANABİLİR DERS SEÇİMİ (BOLOGNA ENTEGRASYONLU) -->
+                    <!-- ÜNİVERSİTE, FAKÜLTE, BÖLÜM VE ARANABİLİR DERS SEÇİMİ -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label for="uploadUniversitySelect" class="form-label fw-bold small text-dark">
+                                <i class="fa-solid fa-university text-teal me-1"></i> Üniversite *
+                            </label>
+                            <select class="form-select filter-select" id="uploadUniversitySelect" name="university" required>
+                                <option value="" disabled selected>Üniversite Seçiniz</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="uploadFacultySelect" class="form-label fw-bold small text-dark">
+                                <i class="fa-solid fa-landmark text-teal me-1"></i> Fakülte *
+                            </label>
+                            <select class="form-select filter-select" id="uploadFacultySelect" name="faculty" required>
+                                <option value="" disabled selected>Fakülte Seçiniz</option>
+                            </select>
+                        </div>
+                    </div>
+
                     <div class="row g-3 mb-3">
                         <div class="col-md-5">
                             <label for="departmentSelect" class="form-label fw-bold small text-dark">
                                 <i class="fa-solid fa-building-columns text-teal me-1"></i> Bölüm *
                             </label>
                             <select class="form-select filter-select" id="departmentSelect" name="department" required>
-                                <option value="" disabled {% if not target_request %}selected{% endif %}>Bölüm Seçiniz</option>
-                                {% for _, dept_name in departments.items() %}
-                                <option value="{{ dept_name }}" {% if target_request and target_request.department == dept_name %}selected{% endif %}>{{ dept_name }}</option>
-                                {% endfor %}
+                                <option value="" disabled selected>Bölüm Seçiniz</option>
                             </select>
                         </div>
                         <div class="col-md-7">
@@ -116,8 +148,15 @@
                                 </div>
                                 <div class="course-picker-dropdown" id="coursePickerDropdown"></div>
                             </div>
-                            <div class="form-text small text-muted">
-                                Dersi seçtiğinizde resmi Bologna ders kodu ve sınıfı otomatik gelecektir.
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-1">
+                                <div class="form-text small text-muted m-0">
+                                    Dersi seçtiğinizde ders kodu ve sınıfı otomatik gelir.
+                                </div>
+                                {% if current_user %}
+                                <button type="button" class="btn btn-sm btn-link text-teal fw-semibold p-0 text-decoration-none" data-bs-toggle="modal" data-bs-target="#suggestCourseModal">
+                                    <i class="fa-solid fa-plus-circle me-1"></i> Müfredata Yeni Ders Öner
+                                </button>
+                                {% endif %}
                             </div>
                         </div>
                     </div>
@@ -157,11 +196,13 @@
                         <div class="col-md-6">
                             <label for="class_level" class="form-label fw-bold small text-dark">Sınıf Düzeyi *</label>
                             <select class="form-select filter-select" id="class_level" name="class_level" required>
-                                <option value="" disabled {% if not target_request %}selected{% endif %}>Sınıf Seviyesi Seçiniz</option>
-                                <option value="1" {% if target_request and target_request.class_level == 1 %}selected{% endif %}>1. Sınıf</option>
-                                <option value="2" {% if target_request and target_request.class_level == 2 %}selected{% endif %}>2. Sınıf</option>
-                                <option value="3" {% if target_request and target_request.class_level == 3 %}selected{% endif %}>3. Sınıf</option>
-                                <option value="4" {% if target_request and target_request.class_level == 4 %}selected{% endif %}>4. Sınıf</option>
+                                <option value="" disabled {% if not default_class %}selected{% endif %}>Sınıf Seviyesi Seçiniz</option>
+                                <option value="1" {% if default_class == 1 %}selected{% endif %}>1. Sınıf</option>
+                                <option value="2" {% if default_class == 2 %}selected{% endif %}>2. Sınıf</option>
+                                <option value="3" {% if default_class == 3 %}selected{% endif %}>3. Sınıf</option>
+                                <option value="4" {% if default_class == 4 %}selected{% endif %}>4. Sınıf</option>
+                                <option value="5" {% if default_class == 5 %}selected{% endif %}>5. Sınıf</option>
+                                <option value="6" {% if default_class == 6 %}selected{% endif %}>6. Sınıf</option>
                             </select>
                         </div>
                         <div class="col-md-6">
@@ -225,17 +266,83 @@
         </div>
     </div>
 </section>
+
+{% if current_user %}
+<!-- MÜFREDATA YENİ DERS ÖNERME MODALI -->
+<div class="modal fade" id="suggestCourseModal" tabindex="-1" aria-labelledby="suggestCourseModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-bottom py-3 px-4">
+                <h5 class="modal-title fw-bold text-dark" id="suggestCourseModalLabel">
+                    <i class="fa-solid fa-book-medical text-teal me-2"></i>Ders Havuzuna Yeni Ders Öner
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+            <form id="suggestCourseForm">
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">
+                        Seçili üniversite, fakülte ve bölüm için listede olmayan bir dersi önerebilirsiniz. Yönetici veya fakülte temsilcisi onayladığında tüm öğrencilerin seçimine açılır.
+                    </p>
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-5">
+                            <label for="suggestCourseCode" class="form-label small fw-bold">Ders Kodu</label>
+                            <input type="text" class="form-control form-control-sm" id="suggestCourseCode" name="code" placeholder="Örn: HUK204">
+                        </div>
+                        <div class="col-md-7">
+                            <label for="suggestCourseClass" class="form-label small fw-bold">Sınıf *</label>
+                            <select class="form-select form-select-sm" id="suggestCourseClass" name="class_level" required>
+                                <option value="1">1. Sınıf</option>
+                                <option value="2">2. Sınıf</option>
+                                <option value="3">3. Sınıf</option>
+                                <option value="4">4. Sınıf</option>
+                                <option value="5">5. Sınıf</option>
+                                <option value="6">6. Sınıf</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-0">
+                        <label for="suggestCourseName" class="form-label small fw-bold">Ders Adı *</label>
+                        <input type="text" class="form-control form-control-sm" id="suggestCourseName" name="name" placeholder="Örn: BORÇLAR HUKUKU" required>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-3 px-4">
+                    <button type="button" class="btn btn-outline-action" data-bs-dismiss="modal">İptal</button>
+                    <button type="submit" class="btn btn-primary-action px-4" id="btnSubmitCourseSuggestion">
+                        <i class="fa-solid fa-paper-plane me-1"></i> Öneriyi Gönder
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
+const uploadCatalog = {{ academic_catalog | tojson | safe }};
 const facultyCourses = {{ faculty_courses | tojson | safe }};
 const initialTargetRequest = {{ (target_request.to_dict() if target_request else None) | tojson | safe }};
 
 document.addEventListener('DOMContentLoaded', () => {
+    if (typeof initAcademicCascade === 'function') {
+        initAcademicCascade({
+            catalog: uploadCatalog,
+            uniSelectId: 'uploadUniversitySelect',
+            facSelectId: 'uploadFacultySelect',
+            deptSelectId: 'departmentSelect',
+            allowAllOption: false,
+            initialUniversity: {{ default_uni | tojson | safe }},
+            initialFaculty: {{ default_faculty | tojson | safe }},
+            initialDepartment: {{ default_department | tojson | safe }},
+        });
+    }
+
     if (typeof initSearchableCoursePicker === 'function') {
         initSearchableCoursePicker({
             facultyCourses: facultyCourses,
+            uniSelectId: 'uploadUniversitySelect',
+            facSelectId: 'uploadFacultySelect',
             deptSelectId: 'departmentSelect',
             searchInputId: 'courseSearchInput',
             toggleBtnId: 'courseDropdownToggle',

@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+
+{% block title %}Sınav Takvimi & Bildirimler • Açık Not Havuzu{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+        <div class="row g-4">
+            <!-- SOL SÜTUN: YAKLAŞAN SINAV TAKVİMİ -->
+            <div class="col-lg-7">
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+                        <h1 class="h4 fw-bold text-dark mb-0">
+                            <i class="fa-solid fa-calendar-check text-teal me-2"></i>Ders & Sınav Takvimim
+                        </h1>
+                        <span class="badge bg-light text-dark border">{{ exams_enriched|length }} Kayıtlı Sınav</span>
+                    </div>
+
+                    <p class="small text-muted mb-3">
+                        Yaklaşan vize, final veya bütünleme sınavlarınızı ekleyin; eklediğiniz derslere yeni not onaylandığında otomatik bildirim alın ve ilgili kaynaklara tek tıkla ulaşın.
+                    </p>
+
+                    <form method="POST" action="{{ url_for('calendar_add') }}" class="p-3 rounded-3 bg-light border mb-4">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-4">
+                                <label for="examCourseCode" class="form-label small fw-bold">Ders Kodu</label>
+                                <input type="text" class="form-control form-control-sm" id="examCourseCode" name="course_code" placeholder="Örn: 3301151">
+                            </div>
+                            <div class="col-md-8">
+                                <label for="examCourseName" class="form-label small fw-bold">Ders Adı *</label>
+                                <input type="text" class="form-control form-control-sm" id="examCourseName" name="course_name" placeholder="Örn: MATEMATİK-1" required>
+                            </div>
+                        </div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-md-4">
+                                <label for="examType" class="form-label small fw-bold">Sınav Türü</label>
+                                <select class="form-select form-select-sm" id="examType" name="exam_type">
+                                    <option value="Vize">Vize</option>
+                                    <option value="Final">Final</option>
+                                    <option value="Bütünleme">Bütünleme</option>
+                                    <option value="Quiz">Quiz</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="examDate" class="form-label small fw-bold">Sınav Tarihi *</label>
+                                <input type="date" class="form-control form-control-sm" id="examDate" name="exam_date" value="{{ today_str }}" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="examNotes" class="form-label small fw-bold">Kısa Not</label>
+                                <input type="text" class="form-control form-control-sm" id="examNotes" name="notes" placeholder="Örn: 1-5. haftalar">
+                            </div>
+                        </div>
+                        <div class="text-end">
+                            <button type="submit" class="btn btn-sm btn-primary-action px-3">
+                                <i class="fa-solid fa-plus me-1"></i> Sınava Ekle
+                            </button>
+                        </div>
+                    </form>
+
+                    {% if exams_enriched %}
+                    <div class="d-flex flex-column gap-3">
+                        {% for item in exams_enriched %}
+                        {% set ex = item.exam %}
+                        <div class="p-3 rounded-3 border bg-light">
+                            <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap">
+                                <div>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                        {% if ex.course_code %}
+                                        <span class="course-code-tag py-0 px-2 small">{{ ex.course_code }}</span>
+                                        {% endif %}
+                                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle">{{ ex.exam_type }}</span>
+                                        {% if ex.days_remaining > 0 %}
+                                        <span class="badge bg-warning text-dark">{{ ex.days_remaining }} gün kaldı</span>
+                                        {% elif ex.days_remaining == 0 %}
+                                        <span class="badge bg-danger">Bugün!</span>
+                                        {% else %}
+                                        <span class="badge bg-secondary">Geçti</span>
+                                        {% endif %}
+                                    </div>
+                                    <h2 class="h6 fw-bold text-dark mb-1">{{ ex.course_name }}</h2>
+                                    <div class="small text-muted">
+                                        <i class="fa-regular fa-calendar me-1"></i>{{ ex.formatted_exam_date }}
+                                        {% if ex.notes %} • {{ ex.notes }}{% endif %}
+                                    </div>
+                                </div>
+                                <form method="POST" action="{{ url_for('calendar_delete', id=ex.id) }}" onsubmit="return confirm('Bu sınav kaydını silmek istiyor musunuz?');">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger py-1 px-2" title="Kaldır">
+                                        <i class="fa-solid fa-trash-can"></i>
+                                    </button>
+                                </form>
+                            </div>
+
+                            {% if item.matching_notes %}
+                            <div class="mt-2 pt-2 border-top">
+                                <div class="small fw-bold text-teal mb-1">
+                                    <i class="fa-solid fa-book-open me-1"></i>Havuzdaki Eşleşen Notlar:
+                                </div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    {% for mn in item.matching_notes %}
+                                    <a href="{{ url_for('note_detail', id=mn.id) }}" class="badge bg-white text-dark border text-decoration-none py-1 px-2">
+                                        {{ mn.title|truncate(32) }} ({{ mn.exam_type }})
+                                    </a>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-center py-4 text-muted">
+                        <i class="fa-regular fa-calendar fs-2 mb-2 opacity-75"></i>
+                        <p class="small mb-0">Henüz sınav eklemediniz. Yukarıdaki formdan ilk sınavınızı ekleyebilirsiniz.</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- SAĞ SÜTUN: BİLDİRİM MERKEZİ -->
+            <div class="col-lg-5">
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+                        <h2 class="h5 fw-bold text-dark mb-0">
+                            <i class="fa-solid fa-bell text-teal me-2"></i>Bildirimlerim
+                        </h2>
+                        {% if unread_notifications_count > 0 %}
+                        <form method="POST" action="{{ url_for('api_read_all_notifications') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="btn btn-sm btn-outline-action py-1 px-2">
+                                <i class="fa-solid fa-check-double me-1"></i> Tümünü Okundu Yap
+                            </button>
+                        </form>
+                        {% endif %}
+                    </div>
+
+                    {% if notifications %}
+                    <div class="d-flex flex-column gap-2">
+                        {% for n in notifications %}
+                        <div class="p-3 rounded-3 border {% if not n.is_read %}bg-primary-50 border-info-subtle{% else %}bg-light{% endif %}">
+                            <div class="d-flex align-items-start justify-content-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="fw-bold small text-dark">
+                                        {% if not n.is_read %}<span class="badge bg-teal me-1">Yeni</span>{% endif %}
+                                        {{ n.title }}
+                                    </div>
+                                    <p class="small text-secondary mb-1 mt-1">{{ n.message }}</p>
+                                    <div class="text-muted" style="font-size: 0.72rem;">{{ n.formatted_date }}</div>
+                                </div>
+                                {% if n.link_url %}
+                                <form method="POST" action="{{ url_for('api_read_notification', id=n.id) }}" class="flex-shrink-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-action py-1 px-2" title="Git ve Okundu Yap">
+                                        <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                    </button>
+                                </form>
+                                {% elif not n.is_read %}
+                                <form method="POST" action="{{ url_for('api_read_notification', id=n.id) }}" class="flex-shrink-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-success py-1 px-2" title="Okundu İşaretle">
+                                        <i class="fa-solid fa-check"></i>
+                                    </button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-center py-5 text-muted">
+                        <i class="fa-regular fa-bell-slash fs-2 mb-2 opacity-75"></i>
+                        <p class="small mb-0">Henüz bildiriminiz bulunmuyor.</p>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

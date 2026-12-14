@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Platform İstatistikleri • Selçuk Üniversitesi Teknoloji Fakültesi{% endblock %}
+{% block title %}Platform İstatistikleri • Açık Not Havuzu{% endblock %}
 
 {% block content %}
 <section class="py-5">
@@ -12,9 +12,14 @@
                 <i class="fa-solid fa-chart-line me-1"></i> Şeffaf Dayanışma Verileri
             </span>
             <h1 class="h2 fw-bold mb-2">Platform & Havuz İstatistikleri</h1>
-            <p class="text-light opacity-75 mx-auto mb-0" style="max-width: 660px;">
-                Selçuk Üniversitesi Teknoloji Fakültesi öğrencilerinin Topluma Hizmet Uygulamaları kapsamında oluşturduğu açık kaynak PDF not havuzunun gerçek zamanlı etkileşim metrikleri.
+            <p class="text-light opacity-75 mx-auto mb-2" style="max-width: 660px;">
+                Selçuk Üniversitesi tüm fakülteleri ve diğer üniversitelerin öğrencileri için oluşturulan açık kaynak PDF not havuzunun gerçek zamanlı etkileşim metrikleri.
             </p>
+            <div class="d-flex justify-content-center gap-3 flex-wrap small text-light opacity-75">
+                <span><i class="fa-solid fa-university me-1"></i> {{ total_universities }} Kayıtlı Üniversite</span>
+                <span>•</span>
+                <span><i class="fa-solid fa-users me-1"></i> {{ total_users }} Kayıtlı Öğrenci</span>
+            </div>
         </div>
 
         <!-- 4 ANA METRİK KARTI -->
@@ -145,8 +150,9 @@
                                         {{ note.download_count }}
                                     </td>
                                     <td class="text-end">
-                                        <a href="{{ url_for('download_note', id=note.id) }}" class="btn btn-sm btn-outline-action py-1 px-2" title="İndir" download>
-                                            <i class="fa-solid fa-download"></i>
+                                        {% set note_ok = can_access_note(note) %}
+                                        <a href="{{ url_for('download_note', id=note.id) }}" class="btn btn-sm btn-outline-action py-1 px-2" title="{% if note_ok %}İndir{% else %}İndirmek için giriş yapın veya hak kazanın{% endif %}">
+                                            <i class="fa-solid {% if note_ok %}fa-download{% else %}fa-lock{% endif %}"></i>
                                         </a>
                                     </td>
                                 </tr>
@@ -234,7 +240,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 <script id="chartData" type="application/json">
 {
-  "classStats": [{{ class_stats[1] }}, {{ class_stats[2] }}, {{ class_stats[3] }}, {{ class_stats[4] }}],
+  "classStats": [{{ class_stats[1] }}, {{ class_stats[2] }}, {{ class_stats[3] }}, {{ class_stats[4] }}, {{ class_stats[5] }}, {{ class_stats[6] }}],
   "examStats": [{{ exam_stats['Vize'] }}, {{ exam_stats['Final'] }}, {{ exam_stats['Genel'] }}],
   "deptLabels": {{ dept_stats.keys()|list|tojson }},
   "deptValues": {{ dept_stats.values()|list|tojson }}
@@ -262,11 +268,11 @@ document.addEventListener('DOMContentLoaded', () => {
         charts.push(new Chart(classCtx, {
             type: 'bar',
             data: {
-                labels: ['1. Sınıf', '2. Sınıf', '3. Sınıf', '4. Sınıf'],
+                labels: ['1. Sınıf', '2. Sınıf', '3. Sınıf', '4. Sınıf', '5. Sınıf', '6. Sınıf'],
                 datasets: [{
                     label: 'Not Sayısı',
                     data: statsData.classStats,
-                    backgroundColor: ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b'],
+                    backgroundColor: ['#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#e11d48', '#0891b2'],
                     borderRadius: 8
                 }]
             },
@@ -311,7 +317,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 labels: statsData.deptLabels,
                 datasets: [{
                     data: statsData.deptValues,
-                    backgroundColor: ['#0d9488', '#3b82f6', '#f59e0b'],
+                    backgroundColor: [
+                        '#0d9488', '#3b82f6', '#f59e0b', '#8b5cf6',
+                        '#ec4899', '#10b981', '#0284c7', '#ef4444',
+                        '#6366f1', '#14b8a6', '#f97316', '#84cc16'
+                    ],
                     borderWidth: 0
                 }]
             },

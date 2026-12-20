@@ -1,6 +1,6 @@
 /**
- * SELÇUK ÜNİVERSİTESİ TEKNOLOJİ FAKÜLTESİ
- * Ders Notu ve Kaynak Dayanışma Platformu - Frontend Modülü
+ * AÇIK NOT HAVUZU
+ * Üniversite Ders Notu ve Kaynak Dayanışma Platformu - Frontend Modülü
  */
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -12,7 +12,10 @@ document.addEventListener('DOMContentLoaded', () => {
     initReportModal();
     initPreviewModal();
     initAdminEditModal();
+    initAdminRejectModal();
+    initAdminResetPasswordModal();
     initAdminUserRoleModal();
+    initUserContentEditModals();
     initCourseSuggestionForm();
     initUploadDropzone();
     initFilterLiveSync();
@@ -134,16 +137,9 @@ function showToast(message, type = 'info', durationMs = 4500) {
 }
 
 /* ==========================================================================
-   OY VERME (FAYDALI / YETERSİZ) - ANA SAYFA & DETAY UYUMLU
+   OY VERME (FAYDALI / YETERSİZ) - SUNUCU TABANLI TEKİLLEŞTİRME
    ========================================================================== */
 function initVoteButtons() {
-    let votedNotes = {};
-    try {
-        votedNotes = JSON.parse(localStorage.getItem('suk_voted_notes') || '{}');
-    } catch (e) {
-        votedNotes = {};
-    }
-
     const syncVoteUI = (noteId, activeVote, upvotes, downvotes, score) => {
         document.querySelectorAll(`.btn-vote[data-note-id="${noteId}"]`).forEach(btn => {
             const type = btn.dataset.voteType;
@@ -168,13 +164,6 @@ function initVoteButtons() {
         }
     };
 
-    window.syncStoredVoteUI = () => {
-        Object.entries(votedNotes).forEach(([noteId, voteType]) => {
-            syncVoteUI(noteId, voteType);
-        });
-    };
-    window.syncStoredVoteUI();
-
     document.addEventListener('click', async (e) => {
         const btn = e.target.closest('.btn-vote');
         if (!btn || btn.disabled) return;
@@ -184,8 +173,8 @@ function initVoteButtons() {
         const voteType = btn.dataset.voteType;
         if (!noteId || !voteType) return;
 
-        const previousVote = votedNotes[noteId] || null;
-        const action = previousVote === voteType ? 'remove' : 'set';
+        const isAlreadyActive = btn.classList.contains(voteType === 'up' ? 'voted-up' : 'voted-down');
+        const action = isAlreadyActive ? 'remove' : 'set';
         btn.disabled = true;
 
         try {
@@ -198,25 +187,20 @@ function initVoteButtons() {
                 },
                 body: JSON.stringify({
                     vote_type: voteType,
-                    previous_vote: previousVote,
                     action: action
                 })
             });
 
             const result = await response.json();
 
-            if (response.ok && result.success) {
-                const nextVote = action === 'remove' ? null : voteType;
-                if (nextVote) {
-                    votedNotes[noteId] = nextVote;
-                } else {
-                    delete votedNotes[noteId];
-                }
-                try {
-                    localStorage.setItem('suk_voted_notes', JSON.stringify(votedNotes));
-                } catch (err) {}
+            if (response.status === 401 && result.redirect_url) {
+                showToast(result.message || 'Oy vermek için giriş yapmalısınız.', 'error');
+                setTimeout(() => { window.location.href = result.redirect_url; }, 900);
+                return;
+            }
 
-                syncVoteUI(noteId, nextVote, result.upvotes, result.downvotes, result.score);
+            if (response.ok && result.success) {
+                syncVoteUI(noteId, result.active_vote || null, result.upvotes, result.downvotes, result.score);
                 showToast(
                     action === 'remove'
                         ? 'Oyunuz geri alındı.'
@@ -238,24 +222,9 @@ function initVoteButtons() {
 }
 
 /* ==========================================================================
-   NOT İSTEĞİ PANOSU - "BEN DE ARIYORUM" BUTONU
+   NOT İSTEĞİ PANOSU - "BEN DE ARIYORUM" BUTONU (SUNUCU TABANLI TEKİLLEŞTİRME)
    ========================================================================== */
 function initWantRequestButtons() {
-    let wanted = {};
-    try {
-        wanted = JSON.parse(localStorage.getItem('suk_wanted_requests') || '{}');
-    } catch (e) {
-        wanted = {};
-    }
-
-    window.syncStoredWantUI = () => {
-        document.querySelectorAll('.btn-want-request').forEach(btn => {
-            const reqId = btn.dataset.requestId;
-            btn.classList.toggle('active', Boolean(wanted[reqId]));
-        });
-    };
-    window.syncStoredWantUI();
-
     document.addEventListener('click', async (e) => {
         const btn = e.target.closest('.btn-want-request');
         if (!btn || btn.disabled) return;
@@ -263,7 +232,7 @@ function initWantRequestButtons() {
         const reqId = btn.dataset.requestId;
         if (!reqId) return;
 
-        const isAlready = Boolean(wanted[reqId]);
+        const isAlready = btn.classList.contains('active');
         const action = isAlready ? 'remove' : 'add';
         btn.disabled = true;
 
@@ -278,20 +247,18 @@ function initWantRequestButtons() {
                 body: JSON.stringify({ action })
             });
             const data = await resp.json();
+
+            if (resp.status === 401 && data.redirect_url) {
+                showToast(data.message || 'Destek vermek için giriş yapmalısınız.', 'error');
+                setTimeout(() => { window.location.href = data.redirect_url; }, 900);
+                return;
+            }
+
             if (resp.ok && data.success) {
                 const countBadge = btn.querySelector('.want-count');
                 if (countBadge) countBadge.textContent = data.want_count;
-                if (isAlready) {
-                    delete wanted[reqId];
-                    btn.classList.remove('active');
-                } else {
-                    wanted[reqId] = true;
-                    btn.classList.add('active');
-                }
-                try {
-                    localStorage.setItem('suk_wanted_requests', JSON.stringify(wanted));
-                } catch (err) {}
-                showToast(isAlready ? 'İstek desteğiniz geri çekildi.' : 'İsteğe destek eklendi!', 'success');
+                btn.classList.toggle('active', Boolean(data.wanted));
+                showToast(data.wanted ? 'İsteğe destek eklendi!' : 'İstek desteğiniz geri çekildi.', 'success');
             } else {
                 showToast(data.message || 'İşlem başarısız.', 'error');
             }
@@ -309,7 +276,6 @@ function initWantRequestButtons() {
 let activeReportNoteId = null;
 
 function initReportModal() {
-    const reportButtons = document.querySelectorAll('.btn-report');
     const modalEl = document.getElementById('reportModal');
     const submitBtn = document.getElementById('btnSubmitReport');
     const noteTitleSpan = document.getElementById('reportNoteTitle');
@@ -320,14 +286,14 @@ function initReportModal() {
 
     const bsModal = new bootstrap.Modal(modalEl);
 
-    reportButtons.forEach(btn => {
-        btn.addEventListener('click', () => {
-            activeReportNoteId = btn.dataset.noteId;
-            const title = btn.dataset.noteTitle || 'Bu Not';
-            if (noteTitleSpan) noteTitleSpan.textContent = title;
-            if (otherDetails) otherDetails.value = '';
-            bsModal.show();
-        });
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-report');
+        if (!btn) return;
+        activeReportNoteId = btn.dataset.noteId;
+        const title = btn.dataset.noteTitle || 'Bu Not';
+        if (noteTitleSpan) noteTitleSpan.textContent = title;
+        if (otherDetails) otherDetails.value = '';
+        bsModal.show();
     });
 
     submitBtn.addEventListener('click', async () => {
@@ -351,6 +317,13 @@ function initReportModal() {
             });
 
             const result = await response.json();
+
+            if (response.status === 401 && result.redirect_url) {
+                bsModal.hide();
+                showToast(result.message || 'Bildirim göndermek için giriş yapmalısınız.', 'error');
+                setTimeout(() => { window.location.href = result.redirect_url; }, 900);
+                return;
+            }
 
             if (response.ok && result.success) {
                 bsModal.hide();
@@ -397,9 +370,18 @@ async function renderPdfIntoContainer(containerEl, pdfUrl, bundleFiles = null) {
         if (!matched) activeUrl = bundleFiles[0].preview_url;
     }
 
+    const mountIframeFallback = () => {
+        const iframe = document.createElement('iframe');
+        iframe.src = `${activeUrl}#toolbar=1`;
+        iframe.className = 'preview-iframe';
+        iframe.title = 'PDF Önizleme';
+        containerEl.innerHTML = '';
+        containerEl.appendChild(iframe);
+    };
+
     // PDF.js kütüphanesi yoksa doğrudan iframe yedeğine geç
     if (typeof window.pdfjsLib === 'undefined') {
-        containerEl.innerHTML = `<iframe src="${activeUrl}#toolbar=1" class="preview-iframe" title="PDF Önizleme"></iframe>`;
+        mountIframeFallback();
         return;
     }
 
@@ -665,7 +647,7 @@ async function renderPdfIntoContainer(containerEl, pdfUrl, bundleFiles = null) {
     } catch (err) {
         if (signal.aborted) return;
         // PDF.js açılamazsa iframe fallback
-        containerEl.innerHTML = `<iframe src="${pdfUrl}#toolbar=1" class="preview-iframe" title="PDF Önizleme"></iframe>`;
+        mountIframeFallback();
     }
 }
 
@@ -677,7 +659,7 @@ function initPreviewModal() {
     const bodyEl = document.getElementById('previewModalContent');
     const adminFooter = document.getElementById('previewModalAdminFooter');
     const approveForm = document.getElementById('previewModalApproveForm');
-    const deleteForm = document.getElementById('previewModalDeleteForm');
+    const rejectBtn = document.getElementById('previewModalRejectBtn');
     const adminEditBtn = document.getElementById('previewModalAdminEditBtn');
 
     if (!modalEl || !bodyEl) return;
@@ -712,8 +694,17 @@ function initPreviewModal() {
                     approveForm.action = `/admin/notes/${noteId}/approve`;
                     approveForm.classList.toggle('d-none', isApproved);
                 }
-                if (deleteForm) {
-                    deleteForm.action = `/admin/notes/${noteId}/delete`;
+                if (rejectBtn) {
+                    rejectBtn.onclick = () => {
+                        const onHidden = () => {
+                            modalEl.removeEventListener('hidden.bs.modal', onHidden);
+                            if (typeof window.openAdminRejectModal === 'function') {
+                                window.openAdminRejectModal(noteId, title);
+                            }
+                        };
+                        modalEl.addEventListener('hidden.bs.modal', onHidden);
+                        bsModal.hide();
+                    };
                 }
                 if (adminEditBtn) {
                     const payloadStr = btn.dataset.notePayload || '';
@@ -1595,8 +1586,6 @@ function initAjaxFilter(cfg) {
             });
 
             window.history.replaceState({}, '', targetUrl);
-            window.syncStoredVoteUI?.();
-            window.syncStoredWantUI?.();
 
             if (activeTabTarget && typeof bootstrap !== 'undefined') {
                 const tabTrigger = document.querySelector(`#${cfg.preserveTabContainerId} button[data-bs-target="${activeTabTarget}"]`);
@@ -1653,7 +1642,7 @@ function initAjaxFilter(cfg) {
             form.querySelectorAll('select').forEach(sel => {
                 if (sel.name === 'university' || sel.name === 'faculty' || sel.name === 'department') return;
                 if (sel.name === 'sort') {
-                    sel.value = sel.querySelector('option[value="newest"]') ? 'newest' : (sel.options[0]?.value || '');
+                    sel.value = sel.dataset.defaultValue || (sel.querySelector('option[value="newest"]') ? 'newest' : (sel.options[0]?.value || ''));
                 } else if (sel.name === 'status') {
                     sel.value = 'open';
                 } else {
@@ -1697,41 +1686,46 @@ function initFilterLiveSync() {
    FORM ÇİFT GÖNDERİM ENGELİ & İSTEK FORMU DOĞRULAMA
    ========================================================================== */
 function initFormSubmitGuards() {
-    const commentForm = document.getElementById('commentForm');
-    if (commentForm) {
-        commentForm.addEventListener('submit', (e) => {
-            const btn = commentForm.querySelector('button[type="submit"]');
+    const bindGuard = (formId, loadingHtml, validator) => {
+        const form = document.getElementById(formId);
+        if (!form) return;
+        form.addEventListener('submit', (e) => {
+            if (typeof validator === 'function' && !validator()) {
+                e.preventDefault();
+                return;
+            }
+            const btn = form.querySelector('button[type="submit"]');
             if (btn?.disabled) {
                 e.preventDefault();
                 return;
             }
             if (btn) {
+                if (!btn.dataset.originalHtml) {
+                    btn.dataset.originalHtml = btn.innerHTML;
+                }
                 btn.disabled = true;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Gönderiliyor...';
+                btn.innerHTML = loadingHtml;
             }
         });
-    }
+    };
 
-    const createRequestForm = document.getElementById('createRequestForm');
-    if (createRequestForm) {
-        createRequestForm.addEventListener('submit', (e) => {
-            const hiddenCourseName = document.getElementById('req_course_name');
-            if (!hiddenCourseName || !hiddenCourseName.value.trim()) {
-                e.preventDefault();
-                showToast('Lütfen listeden bir ders seçiniz veya özel ders adını yazınız.', 'error');
-                return;
-            }
-            const btn = createRequestForm.querySelector('button[type="submit"]');
-            if (btn?.disabled) {
-                e.preventDefault();
-                return;
-            }
-            if (btn) {
-                btn.disabled = true;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Yayınlanıyor...';
-            }
+    bindGuard('commentForm', '<span class="spinner-border spinner-border-sm me-1"></span>Gönderiliyor...');
+    bindGuard('createRequestForm', '<span class="spinner-border spinner-border-sm me-1"></span>Yayınlanıyor...', () => {
+        const hiddenCourseName = document.getElementById('req_course_name');
+        if (!hiddenCourseName || !hiddenCourseName.value.trim()) {
+            showToast('Lütfen listeden bir ders seçiniz veya özel ders adını yazınız.', 'error');
+            return false;
+        }
+        return true;
+    });
+
+    window.addEventListener('pageshow', (ev) => {
+        if (!ev.persisted) return;
+        document.querySelectorAll('button[type="submit"][data-original-html]').forEach(btn => {
+            btn.disabled = false;
+            btn.innerHTML = btn.dataset.originalHtml;
         });
-    }
+    });
 }
 
 /* ==========================================================================
@@ -1749,45 +1743,69 @@ function initAdminHashTab() {
    FAVORİ / KAYDET BUTONLARI
    ========================================================================== */
 function initBookmarkButtons() {
-    document.querySelectorAll('.btn-bookmark').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            const noteId = btn.dataset.noteId;
-            if (!noteId) return;
-            btn.disabled = true;
-            try {
-                const resp = await fetch(`/api/bookmarks/${noteId}`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'X-CSRF-Token': getCsrfToken()
-                    }
-                });
-                const data = await resp.json();
-                if (resp.ok && data.success) {
-                    const icon = btn.querySelector('i');
-                    const label = btn.querySelector('.bookmark-label');
-                    if (data.bookmarked) {
-                        btn.classList.remove('btn-outline-action');
-                        btn.classList.add('btn-warning', 'text-dark', 'fw-semibold');
-                        if (icon) icon.className = 'fa-solid fa-bookmark me-1';
-                        if (label) label.textContent = 'Kaydedildi (Favori)';
+    document.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.btn-bookmark');
+        if (!btn || btn.disabled) return;
+        const noteId = btn.dataset.noteId;
+        if (!noteId) return;
+        btn.disabled = true;
+        try {
+            const resp = await fetch(`/api/bookmarks/${noteId}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'X-CSRF-Token': getCsrfToken()
+                }
+            });
+            const data = await resp.json();
+            if (resp.status === 401 && data.redirect_url) {
+                showToast(data.message || 'Bu işlem için giriş yapmalısınız.', 'error');
+                setTimeout(() => { window.location.href = data.redirect_url; }, 900);
+                return;
+            }
+            if (resp.ok && data.success) {
+                const icon = btn.querySelector('i');
+                const label = btn.querySelector('.bookmark-label');
+                if (data.bookmarked) {
+                    btn.classList.remove('btn-outline-action');
+                    btn.classList.add('btn-warning', 'text-dark', 'fw-semibold');
+                    if (icon) icon.className = 'fa-solid fa-bookmark me-1';
+                    if (label) label.textContent = 'Kaydedildi (Favori)';
+                } else {
+                    if (btn.dataset.removeCard === '1') {
+                        const cardCol = btn.closest('.saved-note-col');
+                        if (cardCol) cardCol.remove();
+                        const remaining = document.querySelectorAll('#savedNotesGrid .saved-note-col').length;
+                        const countBadge = document.getElementById('savedNotesCountBadge');
+                        if (countBadge) {
+                            const prevTotal = Number(countBadge.dataset.totalSaved);
+                            const nextTotal = Number.isFinite(prevTotal) ? Math.max(0, prevTotal - 1) : remaining;
+                            countBadge.dataset.totalSaved = String(nextTotal);
+                            countBadge.textContent = `${nextTotal} Kayıtlı Not`;
+                        }
+                        if (remaining === 0) {
+                            const grid = document.getElementById('savedNotesGrid');
+                            const emptyState = document.getElementById('savedNotesEmptyState');
+                            if (grid) grid.classList.add('d-none');
+                            if (emptyState) emptyState.classList.remove('d-none');
+                        }
                     } else {
                         btn.classList.remove('btn-warning', 'text-dark', 'fw-semibold');
                         btn.classList.add('btn-outline-action');
                         if (icon) icon.className = 'fa-regular fa-bookmark me-1';
                         if (label) label.textContent = 'Notu Kaydet (Favorile)';
                     }
-                    showToast(data.message, 'success');
-                } else {
-                    showToast(data.message || 'İşlem başarısız.', 'error');
                 }
-            } catch (err) {
-                showToast('Bağlantı hatası oluştu.', 'error');
-            } finally {
-                btn.disabled = false;
+                showToast(data.message, 'success');
+            } else {
+                showToast(data.message || 'İşlem başarısız.', 'error');
             }
-        });
+        } catch (err) {
+            showToast('Bağlantı hatası oluştu.', 'error');
+        } finally {
+            btn.disabled = false;
+        }
     });
 }
 
@@ -1904,4 +1922,149 @@ function initCourseSuggestionForm() {
             if (btn) btn.disabled = false;
         }
     });
+}
+
+/* ==========================================================================
+   YÖNETİCİ / MODERATÖR NOT REDDETME GEREKÇE MODALI
+   ========================================================================== */
+function initAdminRejectModal() {
+    const modalEl = document.getElementById('adminRejectNoteModal');
+    const formEl = document.getElementById('adminRejectNoteForm');
+    const titleEl = document.getElementById('adminRejectNoteTitle');
+    const presetEl = document.getElementById('adminRejectPreset');
+    const detailsEl = document.getElementById('adminRejectDetails');
+    const hiddenReasonEl = document.getElementById('adminRejectReasonHidden');
+    if (!modalEl || !formEl) return;
+
+    const bsModal = new bootstrap.Modal(modalEl);
+
+    window.openAdminRejectModal = (noteId, noteTitle) => {
+        if (!noteId) return;
+        formEl.action = `/admin/notes/${noteId}/reject`;
+        if (titleEl) titleEl.textContent = noteTitle || `Not #${noteId}`;
+        if (presetEl) presetEl.selectedIndex = 0;
+        if (detailsEl) detailsEl.value = '';
+        if (hiddenReasonEl) hiddenReasonEl.value = '';
+        bsModal.show();
+    };
+
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-admin-reject');
+        if (!btn) return;
+        e.preventDefault();
+        window.openAdminRejectModal(btn.dataset.noteId, btn.dataset.noteTitle);
+    });
+
+    formEl.addEventListener('submit', () => {
+        const preset = presetEl ? presetEl.value.trim() : '';
+        const details = detailsEl ? detailsEl.value.trim() : '';
+        if (hiddenReasonEl) {
+            hiddenReasonEl.value = details ? `${preset} — ${details}` : preset;
+        }
+    });
+}
+
+/* ==========================================================================
+   SÜPER YÖNETİCİ ŞİFRE SIFIRLAMA MODALI
+   ========================================================================== */
+function initAdminResetPasswordModal() {
+    const modalEl = document.getElementById('adminResetPasswordModal');
+    const formEl = document.getElementById('adminResetPasswordForm');
+    const usernameLabel = document.getElementById('resetPwUsernameLabel');
+    const pwInput = document.getElementById('adminResetNewPassword');
+    const genBtn = document.getElementById('btnGenerateTempPassword');
+    if (!modalEl || !formEl) return;
+
+    const bsModal = new bootstrap.Modal(modalEl);
+
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-admin-reset-pw');
+        if (!btn) return;
+        const userId = btn.dataset.userId;
+        const username = btn.dataset.username || '';
+        formEl.action = `/admin/users/${userId}/reset-password`;
+        if (usernameLabel) usernameLabel.textContent = `@${username}`;
+        if (pwInput) pwInput.value = '';
+        bsModal.show();
+    });
+
+    genBtn?.addEventListener('click', () => {
+        const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+        const length = 10;
+        let pwd = '';
+        if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+            const arr = new Uint32Array(length);
+            window.crypto.getRandomValues(arr);
+            for (let i = 0; i < length; i++) {
+                pwd += alphabet[arr[i] % alphabet.length];
+            }
+        } else {
+            for (let i = 0; i < length; i++) {
+                pwd += alphabet[Math.floor(Math.random() * alphabet.length)];
+            }
+        }
+        if (pwInput) {
+            pwInput.value = pwd;
+            pwInput.focus();
+            pwInput.select();
+        }
+    });
+}
+
+/* ==========================================================================
+   KULLANICININ KENDİ NOT / YORUM / İSTEK DÜZENLEME MODALLARI
+   ========================================================================== */
+function initUserContentEditModals() {
+    // 1. Kendi notunu düzenle (/profil)
+    const noteModalEl = document.getElementById('editMyNoteModal');
+    const noteFormEl = document.getElementById('editMyNoteForm');
+    if (noteModalEl && noteFormEl) {
+        const noteModal = new bootstrap.Modal(noteModalEl);
+        document.addEventListener('click', (e) => {
+            const btn = e.target.closest('.btn-edit-own-note');
+            if (!btn) return;
+            noteFormEl.action = `/profil/notlar/${btn.dataset.noteId}/duzenle`;
+            const titleEl = document.getElementById('myNoteEditTitle');
+            const examEl = document.getElementById('myNoteEditExam');
+            const descEl = document.getElementById('myNoteEditDesc');
+            if (titleEl) titleEl.value = btn.dataset.noteTitle || '';
+            if (examEl) examEl.value = btn.dataset.noteExam || 'Vize';
+            if (descEl) descEl.value = btn.dataset.noteDesc || '';
+            noteModal.show();
+        });
+    }
+
+    // 2. Kendi yorumunu düzenle (/not/<id>)
+    const commentModalEl = document.getElementById('editCommentModal');
+    const commentFormEl = document.getElementById('editCommentForm');
+    if (commentModalEl && commentFormEl) {
+        const commentModal = new bootstrap.Modal(commentModalEl);
+        document.addEventListener('click', (e) => {
+            const btn = e.target.closest('.btn-edit-own-comment');
+            if (!btn) return;
+            commentFormEl.action = `/yorumlar/${btn.dataset.commentId}/duzenle`;
+            const contentEl = document.getElementById('editCommentContent');
+            if (contentEl) contentEl.value = btn.dataset.commentContent || '';
+            commentModal.show();
+        });
+    }
+
+    // 3. Kendi not isteğini düzenle (/not-istekleri)
+    const reqModalEl = document.getElementById('editRequestModal');
+    const reqFormEl = document.getElementById('editRequestForm');
+    if (reqModalEl && reqFormEl) {
+        const reqModal = new bootstrap.Modal(reqModalEl);
+        document.addEventListener('click', (e) => {
+            const btn = e.target.closest('.btn-edit-own-request');
+            if (!btn) return;
+            reqFormEl.action = `/not-istekleri/${btn.dataset.requestId}/duzenle`;
+            const titleEl = document.getElementById('editReqTitle');
+            const examEl = document.getElementById('editReqExam');
+            const descEl = document.getElementById('editReqDesc');
+            if (titleEl) titleEl.value = btn.dataset.requestTitle || '';
+            if (examEl) examEl.value = btn.dataset.requestExam || 'Genel';
+            if (descEl) descEl.value = btn.dataset.requestDesc || '';
+            reqModal.show();
+        });
+    }
 }

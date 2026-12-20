@@ -2,7 +2,7 @@
 Katkı Puanı, Rozet Sistemi ve Üniversite / Fakülte / Öğrenci Liderlik Tablosu
 """
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 from models import db, User, Note, Comment
 
 
@@ -59,16 +59,17 @@ BADGE_DEFINITIONS = [
 ]
 
 
-def compute_user_gamification(user: User) -> dict:
-    """Bir öğrencinin katkı metriklerini, puanını ve kazandığı rozetleri hesaplar."""
-    user_notes = Note.query.filter_by(user_id=user.id).all()
-    total_uploads = len(user_notes)
-    approved = [n for n in user_notes if n.is_approved]
-    approved_notes = len(approved)
-    total_downloads = sum((n.download_count or 0) for n in approved)
-    total_upvotes = sum((n.upvotes or 0) for n in approved)
-    comments_count = Comment.query.filter_by(user_id=user.id).count()
-
+def _build_gamification_dict(
+    *,
+    is_moderator: bool,
+    review_credit_count: int,
+    total_uploads: int,
+    approved_notes: int,
+    total_downloads: int,
+    total_upvotes: int,
+    comments_count: int,
+) -> dict:
+    """Önceden toplanmış metriklerden katkı puanı, kazanılan rozetler ve ilerleme verilerini üretir."""
     contribution_score = (
         approved_notes * 20
         + total_downloads * 2
@@ -76,6 +77,7 @@ def compute_user_gamification(user: User) -> dict:
         + comments_count * 5
     )
 
+    review_progress = max(comments_count, review_credit_count or 0)
     earned_keys = set()
     if total_uploads >= 1:
         earned_keys.add('first_share')
@@ -87,10 +89,33 @@ def compute_user_gamification(user: User) -> dict:
         earned_keys.add('popular_source')
     if total_upvotes >= 10:
         earned_keys.add('helpful_author')
-    if max(comments_count, user.review_credit_count or 0) >= 5:
+    if review_progress >= 5:
         earned_keys.add('active_reviewer')
-    if user.is_moderator:
+    if is_moderator:
         earned_keys.add('faculty_rep')
+
+    progress_specs = {
+        'first_share': (min(total_uploads, 1), 1, 'Yüklenen Not'),
+        'approved_contributor': (min(approved_notes, 1), 1, 'Onaylı Not'),
+        'knowledge_ambassador': (min(approved_notes, 5), 5, 'Onaylı Not'),
+        'popular_source': (min(total_downloads, 25), 25, 'Toplam İndirme'),
+        'helpful_author': (min(total_upvotes, 10), 10, 'Faydalı Oyu'),
+        'active_reviewer': (min(review_progress, 5), 5, 'Değerlendirme'),
+        'faculty_rep': (1 if is_moderator else 0, 1, 'Gönüllü Moderatörlük'),
+    }
+
+    all_badges = []
+    for b in BADGE_DEFINITIONS:
+        current, target, progress_label = progress_specs[b['key']]
+        percent = int(round((current / target) * 100)) if target > 0 else 0
+        all_badges.append({
+            **b,
+            'earned': b['key'] in earned_keys,
+            'current': current,
+            'target': target,
+            'percent': min(max(percent, 0), 100),
+            'progress_label': progress_label,
+        })
 
     badges = [b for b in BADGE_DEFINITIONS if b['key'] in earned_keys]
     return {
@@ -101,7 +126,29 @@ def compute_user_gamification(user: User) -> dict:
         'comments_count': comments_count,
         'contribution_score': contribution_score,
         'badges': badges,
+        'all_badges': all_badges,
     }
+
+
+def compute_user_gamification(user: User) -> dict:
+    """Bir öğrencinin katkı metriklerini, puanını ve kazandığı rozetleri hesaplar."""
+    user_notes = Note.query.filter_by(user_id=user.id).all()
+    total_uploads = len(user_notes)
+    approved = [n for n in user_notes if n.is_approved]
+    approved_notes = len(approved)
+    total_downloads = sum((n.download_count or 0) for n in approved)
+    total_upvotes = sum((n.upvotes or 0) for n in approved)
+    comments_count = Comment.query.filter_by(user_id=user.id).count()
+
+    return _build_gamification_dict(
+        is_moderator=user.is_moderator,
+        review_credit_count=user.review_credit_count or 0,
+        total_uploads=total_uploads,
+        approved_notes=approved_notes,
+        total_downloads=total_downloads,
+        total_upvotes=total_upvotes,
+        comments_count=comments_count,
+    )
 
 
 def get_leaderboards(university: str = '', faculty: str = '') -> dict:
@@ -112,9 +159,55 @@ def get_leaderboards(university: str = '', faculty: str = '') -> dict:
     if faculty:
         user_query = user_query.filter(User.faculty == faculty)
 
+    users = user_query.all()
+    user_ids = [u.id for u in users]
+
+    note_stats_by_user: dict[int, tuple[int, int, int, int]] = {}
+    comment_counts_by_user: dict[int, int] = {}
+
+    if user_ids:
+        note_rows = (
+            db.session.query(
+                Note.user_id,
+                func.count(Note.id),
+                func.coalesce(func.sum(case((Note.is_approved == True, 1), else_=0)), 0),
+                func.coalesce(func.sum(case((Note.is_approved == True, func.coalesce(Note.download_count, 0)), else_=0)), 0),
+                func.coalesce(func.sum(case((Note.is_approved == True, func.coalesce(Note.upvotes, 0)), else_=0)), 0),
+            )
+            .filter(Note.user_id.in_(user_ids))
+            .group_by(Note.user_id)
+            .all()
+        )
+        for uid, uploads, approved_cnt, downloads_sum, upvotes_sum in note_rows:
+            note_stats_by_user[uid] = (
+                int(uploads or 0),
+                int(approved_cnt or 0),
+                int(downloads_sum or 0),
+                int(upvotes_sum or 0),
+            )
+
+        comment_rows = (
+            db.session.query(Comment.user_id, func.count(Comment.id))
+            .filter(Comment.user_id.in_(user_ids))
+            .group_by(Comment.user_id)
+            .all()
+        )
+        for uid, c_cnt in comment_rows:
+            comment_counts_by_user[uid] = int(c_cnt or 0)
+
     students = []
-    for u in user_query.all():
-        stats = compute_user_gamification(u)
+    for u in users:
+        uploads, approved_cnt, downloads_sum, upvotes_sum = note_stats_by_user.get(u.id, (0, 0, 0, 0))
+        comments_cnt = comment_counts_by_user.get(u.id, 0)
+        stats = _build_gamification_dict(
+            is_moderator=u.is_moderator,
+            review_credit_count=u.review_credit_count or 0,
+            total_uploads=uploads,
+            approved_notes=approved_cnt,
+            total_downloads=downloads_sum,
+            total_upvotes=upvotes_sum,
+            comments_count=comments_cnt,
+        )
         if stats['total_uploads'] > 0 or stats['contribution_score'] > 0 or u.is_moderator:
             students.append({
                 'user': u,

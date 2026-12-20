@@ -103,7 +103,7 @@
                 <!-- KULLANICI HESABI VE YÖNETİCİ KÖŞESİ -->
                 <div class="navbar-admin-corner ms-lg-3 ps-lg-3 mt-3 mt-lg-0 pt-2 pt-lg-0 d-flex align-items-center gap-2 flex-wrap">
                     {% if current_user %}
-                    <a class="btn btn-sm btn-outline-action position-relative px-2 py-2"
+                    <a class="btn btn-sm btn-outline-action position-relative px-2 py-2 {% if request.endpoint == 'calendar_page' %}active{% endif %}"
                        href="{{ url_for('calendar_page') }}"
                        title="Sınav Takvimi & Bildirimler">
                         <i class="fa-solid fa-bell"></i>
@@ -116,13 +116,12 @@
                     <div class="dropdown">
                         <button class="btn btn-sm btn-outline-action dropdown-toggle d-inline-flex align-items-center gap-2 px-3 py-2" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="fa-solid {% if can_download %}fa-coins text-warning{% else %}fa-lock text-muted{% endif %}"></i>
-                            <span class="fw-semibold">{{ current_user.first_name }}</span>
+                            <span class="fw-semibold font-monospace">@{{ current_user.username }}</span>
                             <span class="badge bg-teal rounded-pill" style="font-size: 0.7rem;">{{ user_credits }} Hak</span>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end shadow-sm">
                             <li class="px-3 py-2 border-bottom small">
-                                <div class="fw-bold text-dark">{{ current_user.full_name }}</div>
-                                <div class="text-muted font-monospace">@{{ current_user.username }}</div>
+                                <div class="fw-bold text-dark font-monospace">@{{ current_user.username }}</div>
                                 <div class="mt-1 d-flex flex-wrap gap-1">
                                     <span class="badge {% if user_credits > 0 %}bg-success-subtle text-success border border-success-subtle{% else %}bg-warning-subtle text-warning border border-warning-subtle{% endif %}">
                                         {{ user_credits }} İndirme Hakkı
@@ -134,11 +133,16 @@
                             </li>
                             <li>
                                 <a class="dropdown-item py-2" href="{{ url_for('profile') }}">
-                                    <i class="fa-solid fa-id-card me-2 text-teal"></i> Profilim & Rozetlerim
+                                    <i class="fa-solid fa-id-card me-2 text-teal"></i> Profilim
                                 </a>
                             </li>
                             <li>
-                                <a class="dropdown-item py-2" href="{{ url_for('profile') }}#saved-notes">
+                                <a class="dropdown-item py-2" href="{{ url_for('badges_page') }}">
+                                    <i class="fa-solid fa-award me-2 text-teal"></i> Rozetlerim
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item py-2" href="{{ url_for('saved_notes_page') }}">
                                     <i class="fa-solid fa-bookmark me-2 text-teal"></i> Kaydedilen Notlarım
                                 </a>
                             </li>
@@ -148,11 +152,6 @@
                                     {% if unread_notifications_count > 0 %}
                                     <span class="badge bg-danger ms-1">{{ unread_notifications_count }}</span>
                                     {% endif %}
-                                </a>
-                            </li>
-                            <li>
-                                <a class="dropdown-item py-2" href="{{ url_for('upload_page') }}">
-                                    <i class="fa-solid fa-cloud-arrow-up me-2 text-teal"></i> Ders Notu Paylaş (+5 Hak)
                                 </a>
                             </li>
                             <li><hr class="dropdown-divider"></li>
@@ -270,12 +269,9 @@
                                 <i class="fa-solid fa-check me-1"></i> Onayla ve Yayınla
                             </button>
                         </form>
-                        <form method="POST" action="#" id="previewModalDeleteForm" class="d-inline" onsubmit="return confirm('Bu notu reddedip kalıcı olarak silmek istediğinize emin misiniz?');">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button type="submit" class="btn btn-sm btn-outline-danger">
-                                <i class="fa-solid fa-trash me-1"></i> Reddet / Sil
-                            </button>
-                        </form>
+                        <button type="button" class="btn btn-sm btn-outline-danger" id="previewModalRejectBtn">
+                            <i class="fa-solid fa-trash me-1"></i> Reddet / Sil
+                        </button>
                     </div>
                 </div>
             </div>
@@ -323,6 +319,50 @@
         </div>
     </div>
 
+    <!-- GENEL NOT REDDETME / SİLME GEREKÇE MODALI (YÖNETİCİ & MODERATÖR) -->
+    <div class="modal fade" id="adminRejectNoteModal" tabindex="-1" aria-labelledby="adminRejectNoteModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-bottom py-3 px-4">
+                    <h5 class="modal-title fw-bold text-danger d-flex align-items-center gap-2" id="adminRejectNoteModalLabel">
+                        <i class="fa-solid fa-ban"></i> Notu Reddet / Sil
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+                </div>
+                <form method="POST" action="#" id="adminRejectNoteForm">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="rejection_reason" id="adminRejectReasonHidden" value="">
+                    <div class="modal-body p-4">
+                        <p class="small text-muted mb-3">
+                            <strong id="adminRejectNoteTitle" class="text-dark"></strong> notunu kalıcı olarak silmek üzeresiniz. Seçtiğiniz gerekçe paylaşan öğrenciye bildirim olarak iletilecektir.
+                        </p>
+                        <div class="mb-3">
+                            <label for="adminRejectPreset" class="form-label small fw-bold text-secondary">Red Gerekçesi</label>
+                            <select class="form-select" id="adminRejectPreset">
+                                <option value="Okunaksız veya Bulanık Sayfalar">Okunaksız veya Bulanık Sayfalar</option>
+                                <option value="Yanlış Ders / Fakülte / Sınav Türü">Yanlış Ders / Fakülte / Sınav Türü</option>
+                                <option value="Telif Hakkı İhlali (Kitap / Ticari Materyal)">Telif Hakkı İhlali (Kitap / Ticari Materyal)</option>
+                                <option value="Kişisel Veri İçeriyor (T.C. / Telefon / İmza)">Kişisel Veri İçeriyor (T.C. / Telefon / İmza)</option>
+                                <option value="Eksik veya Hatalı İçerik">Eksik veya Hatalı İçerik</option>
+                                <option value="Diğer">Diğer</option>
+                            </select>
+                        </div>
+                        <div class="mb-0">
+                            <label for="adminRejectDetails" class="form-label small fw-bold text-secondary">Ek Açıklama (İsteğe Bağlı)</label>
+                            <textarea class="form-control" id="adminRejectDetails" rows="2" maxlength="220" placeholder="Öğrencinin eksiğini gidermesi için kısa bir not..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top py-3 px-4">
+                        <button type="button" class="btn btn-outline-action" data-bs-dismiss="modal">İptal</button>
+                        <button type="submit" class="btn btn-danger px-4 fw-semibold">
+                            <i class="fa-solid fa-trash me-1"></i> Reddet ve Sil
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
     <!-- TOAST BİLDİRİM KONTEYNERİ -->
     <div id="toast-container" class="toast-container"></div>
 
@@ -348,6 +388,8 @@
                         <a href="{{ url_for('upload_page') }}" class="footer-link">Not Yükle</a>
                         <span>•</span>
                         <a href="{{ url_for('stats_page') }}" class="footer-link">İstatistikler</a>
+                        <span>•</span>
+                        <a href="{{ url_for('leaderboard_page') }}" class="footer-link">Liderlik</a>
                         <span>•</span>
                         {% if is_staff %}
                         <a href="{{ url_for('admin_dashboard') }}" class="footer-link text-warning fw-bold"><i

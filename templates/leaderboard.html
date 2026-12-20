@@ -102,8 +102,7 @@
                                         </span>
                                     </td>
                                     <td>
-                                        <div class="fw-bold text-dark">{{ row.user.full_name }}</div>
-                                        <div class="small text-muted font-monospace mb-1">@{{ row.user.username }}</div>
+                                        <div class="fw-bold text-dark font-monospace mb-1">@{{ row.user.username }}</div>
                                         {% if row.badges %}
                                         <div class="d-flex flex-wrap gap-1">
                                             {% for b in row.badges %}

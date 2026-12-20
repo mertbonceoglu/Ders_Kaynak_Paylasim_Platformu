@@ -50,7 +50,7 @@
                                 required
                                 autocomplete="username"
                             >
-                            <div class="form-text small text-muted">3-30 karakter; harf, rakam, alt çizgi (_) ve nokta (.) kullanabilirsiniz.</div>
+                            <div class="form-text small text-muted">3-30 karakter; harf, rakam, alt çizgi (_) ve nokta (.) kullanabilirsiniz. Platform genelinde (yorumlar, liderlik tablosu vb.) adınız yerine yalnızca kullanıcı adınız görünür. Uygunsuz ifadeler kullanılamaz.</div>
                         </div>
                         <div class="col-md-6">
                             <label for="regPassword" class="form-label fw-bold small text-dark">Şifre *</label>
@@ -77,6 +77,34 @@
                                 required
                                 autocomplete="new-password"
                             >
+                        </div>
+                        <div class="col-md-7">
+                            <label for="regSecurityQuestion" class="form-label fw-bold small text-dark">Gizli Güvenlik Sorusu (Şifre Kurtarma İçin) *</label>
+                            <select class="form-select" id="regSecurityQuestion" name="security_question" required>
+                                <option value="" disabled {% if not form_data.get('security_question') %}selected{% endif %}>Bir gizli soru seçiniz...</option>
+                                {% for q_key, q_label in security_questions.items() %}
+                                <option value="{{ q_key }}" {% if form_data.get('security_question') == q_key %}selected{% endif %}>{{ q_label }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label for="regSecurityAnswer" class="form-label fw-bold small text-dark">Gizli Soru Cevabı *</label>
+                            <input
+                                type="text"
+                                class="form-control"
+                                id="regSecurityAnswer"
+                                name="security_answer"
+                                minlength="2"
+                                maxlength="120"
+                                placeholder="Cevabınızı yazınız"
+                                required
+                                autocomplete="off"
+                            >
+                        </div>
+                        <div class="col-12 mt-1">
+                            <div class="form-text small text-muted">
+                                <i class="fa-solid fa-shield-halved text-teal me-1"></i>E-posta/telefon alınmadığı için şifrenizi unuttuğunuzda bu soru ve kişisel bilgilerinizle şifrenizi sıfırlayabilirsiniz. Cevabınız şifrelenerek (hash) saklanır.
+                            </div>
                         </div>
                     </div>
 

@@ -4,10 +4,9 @@ import io
 import os
 import re
 import secrets
-import time
 import uuid
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import wraps
 from urllib.parse import urlsplit
 
@@ -20,6 +19,8 @@ from pypdf import PdfReader
 import pypdfium2 as pdfium
 from sqlalchemy import or_, desc, func, event, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
@@ -28,14 +29,15 @@ from config import Config
 from models import (
     db, Note, NoteFile, Comment, NoteReport, NoteRequest,
     University, Faculty, Department, User,
-    UserDownload, CreditTransaction, Course, Bookmark, ExamSchedule, Notification
+    UserDownload, CreditTransaction, Course, Bookmark, ExamSchedule, Notification,
+    SECURITY_QUESTIONS, NoteVote, NoteRequestWant, RateLimitEvent, get_utc_now
 )
 from bologna_courses import (
-    DEPARTMENTS, FACULTY_COURSES, get_courses_by_department,
-    find_course, get_course_name, get_courses_by_class, tr_fold
+    DEPARTMENTS, FACULTY_COURSES, get_courses_by_department, tr_fold
 )
 from academic_catalog import get_academic_catalog_tree
 from gamification import compute_user_gamification, get_leaderboards
+from content_filter import validate_username_content, validate_text_content
 from init_db import ensure_schema
 import storage
 
@@ -56,18 +58,25 @@ def _register_sqlite_tr_fold(dbapi_connection, connection_record):
         dbapi_connection.create_function("tr_fold", 1, tr_fold)
 
 
-# Bellek içi Brute-Force korumaları (IP -> [timestamp, ...])
-_ADMIN_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
-_USER_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
+# Veritabanı tabanlı Brute-Force / Flood korumaları (Gunicorn çoklu worker uyumlu)
 _LOGIN_WINDOW_SECONDS = 600  # 10 dakika
 _LOGIN_MAX_ATTEMPTS = 5
 _USER_LOGIN_MAX_ATTEMPTS = 10
+_RESET_PW_MAX_ATTEMPTS = 5
+_COMMENT_RATE_LIMIT = 12
+_COMMENT_RATE_WINDOW = 300  # 5 dakika
+_REQUEST_RATE_LIMIT = 8
+_REPORT_RATE_LIMIT = 8
 
 
 def reset_admin_rate_limit():
-    """Testler veya oturum sıfırlamaları için giriş sayaçlarını temizler."""
-    _ADMIN_LOGIN_ATTEMPTS.clear()
-    _USER_LOGIN_ATTEMPTS.clear()
+    """Testler veya oturum sıfırlamaları için veritabanı rate-limit kayıtlarını temizler."""
+    with app.app_context():
+        try:
+            RateLimitEvent.query.delete()
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
 
 
 def _get_client_ip() -> str:
@@ -77,34 +86,54 @@ def _get_client_ip() -> str:
     return request.remote_addr or '127.0.0.1'
 
 
-def _is_rate_limited(store: dict[str, list[float]], ip: str, limit: int) -> bool:
-    now = time.time()
-    recent = [ts for ts in store.get(ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
-    store[ip] = recent
-    return len(recent) >= limit
+def _is_rate_limited(bucket: str, actor_key: str, limit: int, window_seconds: int = _LOGIN_WINDOW_SECONDS) -> bool:
+    cutoff = get_utc_now() - timedelta(seconds=window_seconds)
+    RateLimitEvent.query.filter(
+        RateLimitEvent.bucket == bucket,
+        RateLimitEvent.actor_key == actor_key,
+        RateLimitEvent.created_at < cutoff,
+    ).delete(synchronize_session=False)
+    db.session.commit()
+    recent_count = RateLimitEvent.query.filter(
+        RateLimitEvent.bucket == bucket,
+        RateLimitEvent.actor_key == actor_key,
+        RateLimitEvent.created_at >= cutoff,
+    ).count()
+    return recent_count >= limit
 
 
-def _record_failed_attempt(store: dict[str, list[float]], ip: str) -> None:
-    now = time.time()
-    recent = [ts for ts in store.get(ip, []) if now - ts < _LOGIN_WINDOW_SECONDS]
-    recent.append(now)
-    store[ip] = recent
+def _record_rate_event(bucket: str, actor_key: str) -> None:
+    db.session.add(RateLimitEvent(bucket=bucket, actor_key=actor_key))
+    db.session.commit()
+
+
+def _clear_rate_events(bucket: str, actor_key: str) -> None:
+    RateLimitEvent.query.filter_by(bucket=bucket, actor_key=actor_key).delete(synchronize_session=False)
+    db.session.commit()
 
 
 def _is_admin_rate_limited(ip: str) -> bool:
-    return _is_rate_limited(_ADMIN_LOGIN_ATTEMPTS, ip, _LOGIN_MAX_ATTEMPTS)
+    return _is_rate_limited('admin_login', ip, _LOGIN_MAX_ATTEMPTS, _LOGIN_WINDOW_SECONDS)
 
 
 def _record_failed_admin_attempt(ip: str) -> None:
-    _record_failed_attempt(_ADMIN_LOGIN_ATTEMPTS, ip)
+    _record_rate_event('admin_login', ip)
 
 
 def _is_user_rate_limited(ip: str) -> bool:
-    return _is_rate_limited(_USER_LOGIN_ATTEMPTS, ip, _USER_LOGIN_MAX_ATTEMPTS)
+    return _is_rate_limited('user_login', ip, _USER_LOGIN_MAX_ATTEMPTS, _LOGIN_WINDOW_SECONDS)
 
 
 def _record_failed_user_attempt(ip: str) -> None:
-    _record_failed_attempt(_USER_LOGIN_ATTEMPTS, ip)
+    _record_rate_event('user_login', ip)
+
+
+def _normalize_security_answer(raw: str) -> str:
+    return tr_fold(re.sub(r'\s+', ' ', (raw or '').strip()))
+
+
+def _normalize_person_name(raw: str) -> str:
+    return tr_fold(re.sub(r'\s+', ' ', (raw or '').strip()))
 
 
 def is_safe_redirect_url(target: str | None) -> bool:
@@ -165,12 +194,6 @@ def get_current_user() -> User | None:
     return user
 
 
-def get_user_upload_count(user: User | None) -> int:
-    if not user:
-        return 0
-    return Note.query.filter_by(user_id=user.id).count()
-
-
 def is_super_admin() -> bool:
     return bool(session.get('is_admin'))
 
@@ -214,13 +237,6 @@ def user_has_unlocked_note(user: User | None, note: Note) -> bool:
     if note.user_id and note.user_id == user.id:
         return True
     return UserDownload.query.filter_by(user_id=user.id, note_id=note.id).first() is not None
-
-
-def user_can_download(user: User | None) -> bool:
-    """Yönetici veya en az 1 indirme kredisine sahip kullanıcı indirebilir."""
-    if is_super_admin():
-        return True
-    return bool(user and (user.download_credits or 0) >= 1)
 
 
 def create_notification(user_id: int | None, title: str, message: str, kind: str = 'info', link_url: str | None = None) -> None:
@@ -329,31 +345,20 @@ def inject_global_context():
         open_requests_count = 0
     try:
         current_user = get_current_user()
-        upload_count = get_user_upload_count(current_user)
         user_credits = int(current_user.download_credits or 0) if current_user else 0
         can_dl = is_super_admin() or user_credits >= 1
         is_mod = bool(current_user and current_user.is_moderator)
         unread_notifs = Notification.query.filter_by(user_id=current_user.id, is_read=False).count() if current_user else 0
-        today_d = date.today()
-        soon_exams = (
-            ExamSchedule.query.filter(
-                ExamSchedule.user_id == current_user.id,
-                ExamSchedule.exam_date >= today_d
-            ).count()
-            if current_user else 0
-        )
         unlocked_ids = (
             {row[0] for row in UserDownload.query.with_entities(UserDownload.note_id).filter_by(user_id=current_user.id).all()}
             if current_user else set()
         )
     except Exception:
         current_user = None
-        upload_count = 0
         user_credits = 0
         can_dl = is_super_admin()
         is_mod = False
         unread_notifs = 0
-        soon_exams = 0
         unlocked_ids = set()
 
     def can_access_note(note) -> bool:
@@ -377,13 +382,11 @@ def inject_global_context():
         'is_moderator': is_mod,
         'is_staff': is_super_admin() or is_mod,
         'current_user': current_user,
-        'user_upload_count': upload_count,
         'user_credits': user_credits,
         'can_download': can_dl,
         'can_access_note': can_access_note,
         'can_moderate_item': can_moderate_item,
         'unread_notifications_count': unread_notifs,
-        'upcoming_exams_soon_count': soon_exams,
         'csrf_token': get_csrf_token(),
         'open_requests_count': open_requests_count,
     }
@@ -643,6 +646,13 @@ def index():
     total_courses = _count_distinct_approved_courses()
     total_upvotes = db.session.query(func.coalesce(func.sum(Note.upvotes), 0)).filter(Note.is_approved == True).scalar() or 0
 
+    current_user = get_current_user()
+    user_votes_map: dict[int, str] = {}
+    if current_user and notes:
+        note_ids = [n.id for n in notes]
+        for v in NoteVote.query.filter(NoteVote.user_id == current_user.id, NoteVote.note_id.in_(note_ids)).all():
+            user_votes_map[v.note_id] = v.vote_type
+
     return render_template(
         'index.html',
         notes=notes,
@@ -653,8 +663,8 @@ def index():
         total_downloads=total_downloads,
         total_courses=total_courses,
         total_upvotes=total_upvotes,
-        departments=DEPARTMENTS,
         academic_catalog=get_academic_catalog_tree(),
+        user_votes_map=user_votes_map,
         current_university=university,
         current_faculty=faculty,
         current_department=department,
@@ -709,6 +719,9 @@ def register():
         faculty = request.form.get('faculty', '').strip()
         department = request.form.get('department', '').strip()
         class_level_raw = request.form.get('class_level', '').strip()
+        security_question = request.form.get('security_question', '').strip()
+        security_answer = request.form.get('security_answer', '')
+        norm_sec_answer = _normalize_security_answer(security_answer)
         next_url = request.args.get('next') or request.form.get('next')
 
         form_data = {
@@ -720,19 +733,33 @@ def register():
             'faculty': faculty,
             'department': department,
             'class_level': class_level_raw,
+            'security_question': security_question,
         }
 
         error_msg = None
+        is_clean_un, un_err = validate_username_content(username)
+        is_clean_fn, fn_err = validate_text_content(first_name, field_label='Ad / Soyad')
+        is_clean_ln, ln_err = validate_text_content(last_name, field_label='Ad / Soyad')
         if not _USERNAME_RE.match(username):
             error_msg = 'Kullanıcı adı 3-30 karakter olmalı; yalnızca harf, rakam, "_" ve "." içerebilir.'
+        elif not is_clean_un:
+            error_msg = un_err
         elif User.query.filter_by(username_lower=username.lower()).first():
             error_msg = 'Bu kullanıcı adı zaten alınmış. Lütfen farklı bir kullanıcı adı seçiniz.'
         elif len(password) < 6:
             error_msg = 'Şifre en az 6 karakter olmalıdır.'
         elif password != password_confirm:
             error_msg = 'Şifre ve şifre tekrarı uyuşmuyor.'
+        elif security_question not in SECURITY_QUESTIONS:
+            error_msg = 'Lütfen şifre kurtarma için geçerli bir gizli soru seçiniz.'
+        elif len(norm_sec_answer) < 2:
+            error_msg = 'Gizli soru cevabı en az 2 karakter olmalıdır.'
         elif not first_name or not last_name:
             error_msg = 'Ad ve soyad alanları zorunludur.'
+        elif not is_clean_fn:
+            error_msg = fn_err
+        elif not is_clean_ln:
+            error_msg = ln_err
         elif not _parse_birth_date(birth_date_raw):
             error_msg = 'Lütfen geçerli bir doğum tarihi giriniz (en az 14 yaş).'
         elif not university or not faculty or not department:
@@ -747,7 +774,13 @@ def register():
 
         if error_msg:
             flash(error_msg, 'danger')
-            return render_template('register.html', academic_catalog=catalog, form_data=form_data, next_url=next_url), 400
+            return render_template(
+                'register.html',
+                academic_catalog=catalog,
+                security_questions=SECURITY_QUESTIONS,
+                form_data=form_data,
+                next_url=next_url,
+            ), 400
 
         birth_dt = _parse_birth_date(birth_date_raw)
         user = User(
@@ -761,13 +794,15 @@ def register():
             faculty=faculty[:150],
             department=department[:150],
             class_level=class_level,
+            security_question=security_question,
+            security_answer_hash=generate_password_hash(norm_sec_answer),
         )
         db.session.add(user)
         db.session.commit()
 
         session['user_id'] = user.id
         flash(
-            f'Hoş geldiniz {user.full_name}! Hesabınız oluşturuldu. '
+            f'Hoş geldiniz @{user.username}! Hesabınız oluşturuldu. '
             'Not indirebilmek için ilk ders notunuzu paylaşabilirsiniz.',
             'success'
         )
@@ -778,8 +813,107 @@ def register():
     return render_template(
         'register.html',
         academic_catalog=catalog,
+        security_questions=SECURITY_QUESTIONS,
         form_data=form_data,
         next_url=request.args.get('next', '')
+    )
+
+
+@app.route('/sifre-sifirla', methods=['GET', 'POST'])
+def forgot_password():
+    """Kullanıcı adı, ad-soyad, doğum tarihi ve gizli soru doğrulamasıyla şifre sıfırlama."""
+    if get_current_user():
+        return redirect(url_for('profile'))
+
+    form_data: dict[str, str] = {}
+    if request.method == 'POST':
+        client_ip = _get_client_ip()
+        if _is_rate_limited('password_reset', client_ip, _RESET_PW_MAX_ATTEMPTS, _LOGIN_WINDOW_SECONDS):
+            flash('Çok fazla başarısız şifre sıfırlama denemesi! Lütfen 10 dakika sonra tekrar deneyiniz.', 'danger')
+            return render_template(
+                'forgot_password.html',
+                security_questions=SECURITY_QUESTIONS,
+                form_data=form_data,
+            ), 429
+
+        username = request.form.get('username', '').strip()
+        first_name = request.form.get('first_name', '').strip()
+        last_name = request.form.get('last_name', '').strip()
+        birth_date_raw = request.form.get('birth_date', '').strip()
+        security_question = request.form.get('security_question', '').strip()
+        security_answer = request.form.get('security_answer', '')
+        new_password = request.form.get('new_password', '')
+        new_password_confirm = request.form.get('new_password_confirm', '')
+
+        form_data = {
+            'username': username,
+            'first_name': first_name,
+            'last_name': last_name,
+            'birth_date': birth_date_raw,
+            'security_question': security_question,
+        }
+
+        if len(new_password) < 6:
+            flash('Yeni şifre en az 6 karakter olmalıdır.', 'danger')
+            return render_template(
+                'forgot_password.html',
+                security_questions=SECURITY_QUESTIONS,
+                form_data=form_data,
+            ), 400
+        if new_password != new_password_confirm:
+            flash('Yeni şifre ve şifre tekrarı uyuşmuyor.', 'danger')
+            return render_template(
+                'forgot_password.html',
+                security_questions=SECURITY_QUESTIONS,
+                form_data=form_data,
+            ), 400
+
+        user = User.query.filter_by(username_lower=username.lower()).first() if username else None
+        birth_dt = _parse_birth_date(birth_date_raw)
+        norm_ans = _normalize_security_answer(security_answer)
+
+        verified = bool(
+            user
+            and user.security_question
+            and user.security_answer_hash
+            and _normalize_person_name(user.first_name) == _normalize_person_name(first_name)
+            and _normalize_person_name(user.last_name) == _normalize_person_name(last_name)
+            and birth_dt is not None
+            and user.birth_date == birth_dt
+            and user.security_question == security_question
+            and len(norm_ans) >= 2
+            and check_password_hash(user.security_answer_hash, norm_ans)
+        )
+
+        if not verified:
+            _record_rate_event('password_reset', client_ip)
+            flash(
+                'Girilen kimlik bilgileri veya gizli soru cevabı doğrulanamadı. '
+                'Bilgilerinizi kontrol ediniz veya yönetici ile iletişime geçiniz.',
+                'danger',
+            )
+            return render_template(
+                'forgot_password.html',
+                security_questions=SECURITY_QUESTIONS,
+                form_data=form_data,
+            ), 400
+
+        _clear_rate_events('password_reset', client_ip)
+        user.password_hash = generate_password_hash(new_password)
+        create_notification(
+            user.id,
+            'Şifreniz Sıfırlandı',
+            'Hesap şifreniz gizli soru doğrulaması ile sıfırlandı.',
+            kind='info',
+        )
+        db.session.commit()
+        flash('Şifreniz başarıyla sıfırlandı! Yeni şifrenizle giriş yapabilirsiniz.', 'success')
+        return redirect(url_for('login'))
+
+    return render_template(
+        'forgot_password.html',
+        security_questions=SECURITY_QUESTIONS,
+        form_data=form_data,
     )
 
 
@@ -802,9 +936,9 @@ def login():
 
         user = User.query.filter_by(username_lower=username.lower()).first() if username else None
         if user and check_password_hash(user.password_hash, password):
-            _USER_LOGIN_ATTEMPTS.pop(client_ip, None)
+            _clear_rate_events('user_login', client_ip)
             session['user_id'] = user.id
-            flash(f'Tekrar hoş geldiniz, {user.full_name}!', 'success')
+            flash(f'Tekrar hoş geldiniz, @{user.username}!', 'success')
             if is_safe_redirect_url(next_url):
                 return redirect(next_url)
             return redirect(url_for('index'))
@@ -851,6 +985,11 @@ def profile():
         if not first_name or not last_name or not birth_dt or not university or not faculty or not department or class_level < 0:
             flash('Lütfen tüm profil alanlarını geçerli şekilde doldurunuz.', 'warning')
         else:
+            for val in (first_name, last_name):
+                is_clean_name, name_err = validate_text_content(val, field_label='Ad / Soyad')
+                if not is_clean_name:
+                    flash(name_err, 'danger')
+                    return redirect(url_for('profile'))
             user.first_name = first_name[:80]
             user.last_name = last_name[:80]
             user.birth_date = birth_dt
@@ -864,18 +1003,226 @@ def profile():
 
     my_notes = Note.query.filter_by(user_id=user.id).order_by(desc(Note.created_at)).all()
     credit_txs = CreditTransaction.query.filter_by(user_id=user.id).order_by(desc(CreditTransaction.created_at)).limit(30).all()
-    bookmarks = Bookmark.query.filter_by(user_id=user.id).order_by(desc(Bookmark.created_at)).all()
-    saved_notes = [b.note for b in bookmarks if b.note and (b.note.is_approved or b.note.user_id == user.id)]
-    gamification = compute_user_gamification(user)
     return render_template(
         'profile.html',
         user=user,
         my_notes=my_notes,
         credit_txs=credit_txs,
-        saved_notes=saved_notes,
-        gamification=gamification,
         academic_catalog=catalog,
+        security_questions=SECURITY_QUESTIONS,
     )
+
+
+@app.route('/profil/gizli-soru', methods=['POST'])
+@login_required
+def profile_change_security_question():
+    """Giriş yapmış öğrencinin şifre kurtarma gizli sorusunu ve cevabını günceller."""
+    user = get_current_user()
+    current_password = request.form.get('current_password', '')
+    security_question = request.form.get('security_question', '').strip()
+    security_answer = request.form.get('security_answer', '')
+    norm_answer = _normalize_security_answer(security_answer)
+    target = url_for('profile') + '#hesap-bilgileri'
+
+    if not check_password_hash(user.password_hash, current_password):
+        flash('Mevcut şifreniz hatalı.', 'danger')
+        return redirect(target)
+    if security_question not in SECURITY_QUESTIONS:
+        flash('Lütfen geçerli bir gizli güvenlik sorusu seçiniz.', 'danger')
+        return redirect(target)
+    if len(norm_answer) < 2:
+        flash('Gizli soru cevabı en az 2 karakter olmalıdır.', 'danger')
+        return redirect(target)
+
+    user.security_question = security_question
+    user.security_answer_hash = generate_password_hash(norm_answer)
+    db.session.commit()
+    flash('Gizli güvenlik sorunuz ve cevabınız güncellendi.', 'success')
+    return redirect(target)
+
+
+@app.route('/profil/kullanici-adi', methods=['POST'])
+@login_required
+def profile_change_username():
+    """Giriş yapmış öğrencinin kullanıcı adını mevcut şifre doğrulamasıyla günceller."""
+    user = get_current_user()
+    new_username = request.form.get('username', '').strip()
+    current_password = request.form.get('current_password', '')
+    target = url_for('profile') + '#hesap-bilgileri'
+
+    if not check_password_hash(user.password_hash, current_password):
+        flash('Mevcut şifreniz hatalı. Kullanıcı adı değiştirilemedi.', 'danger')
+        return redirect(target)
+    if not _USERNAME_RE.match(new_username):
+        flash('Kullanıcı adı 3-30 karakter olmalı; yalnızca harf, rakam, "_" ve "." içerebilir.', 'danger')
+        return redirect(target)
+    is_clean_un, un_err = validate_username_content(new_username)
+    if not is_clean_un:
+        flash(un_err, 'danger')
+        return redirect(target)
+    if new_username == user.username:
+        flash('Yeni kullanıcı adı mevcut kullanıcı adınızla aynı.', 'info')
+        return redirect(target)
+    if User.query.filter(User.username_lower == new_username.lower(), User.id != user.id).first():
+        flash('Bu kullanıcı adı zaten alınmış. Lütfen farklı bir kullanıcı adı seçiniz.', 'danger')
+        return redirect(target)
+
+    user.username = new_username
+    user.username_lower = new_username.lower()
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash('Bu kullanıcı adı zaten alınmış. Lütfen farklı bir kullanıcı adı seçiniz.', 'danger')
+        return redirect(target)
+
+    flash(f'Kullanıcı adınız @{user.username} olarak güncellendi.', 'success')
+    return redirect(target)
+
+
+@app.route('/profil/sifre', methods=['POST'])
+@login_required
+def profile_change_password():
+    """Giriş yapmış öğrencinin şifresini mevcut şifre doğrulamasıyla günceller."""
+    user = get_current_user()
+    current_password = request.form.get('current_password', '')
+    new_password = request.form.get('new_password', '')
+    new_password_confirm = request.form.get('new_password_confirm', '')
+    target = url_for('profile') + '#hesap-bilgileri'
+
+    if not check_password_hash(user.password_hash, current_password):
+        flash('Mevcut şifreniz hatalı.', 'danger')
+        return redirect(target)
+    if len(new_password) < 6:
+        flash('Yeni şifre en az 6 karakter olmalıdır.', 'danger')
+        return redirect(target)
+    if new_password != new_password_confirm:
+        flash('Yeni şifre ve şifre tekrarı uyuşmuyor.', 'danger')
+        return redirect(target)
+    if check_password_hash(user.password_hash, new_password):
+        flash('Yeni şifreniz mevcut şifrenizle aynı olamaz.', 'warning')
+        return redirect(target)
+
+    user.password_hash = generate_password_hash(new_password)
+    db.session.commit()
+    flash('Şifreniz başarıyla güncellendi.', 'success')
+    return redirect(target)
+
+
+@app.route('/rozetlerim')
+@login_required
+def badges_page():
+    """Öğrencinin kazandığı rozetler, tüm rozet hedefleri ve katkı puanı sayfası."""
+    user = get_current_user()
+    gamification = compute_user_gamification(user)
+    return render_template('badges.html', user=user, gamification=gamification)
+
+
+@app.route('/kaydedilen-notlar')
+@login_required
+def saved_notes_page():
+    """Öğrencinin favorilerine kaydettiği ders notları sayfası (sayfalamalı)."""
+    user = get_current_user()
+    page = max(1, request.args.get('page', 1, type=int))
+    bm_query = (
+        Bookmark.query
+        .join(Note, Bookmark.note_id == Note.id)
+        .options(selectinload(Bookmark.note).selectinload(Note.files))
+        .filter(
+            Bookmark.user_id == user.id,
+            or_(Note.is_approved == True, Note.user_id == user.id),
+        )
+        .order_by(desc(Bookmark.created_at))
+    )
+    pagination = bm_query.paginate(page=page, per_page=12, error_out=False)
+    saved_items = [{'bookmark': b, 'note': b.note} for b in pagination.items if b.note]
+    return render_template(
+        'saved_notes.html',
+        user=user,
+        saved_items=saved_items,
+        pagination=pagination,
+        total_saved=pagination.total,
+    )
+
+
+@app.route('/profil/notlar/<int:id>/duzenle', methods=['POST'])
+@login_required
+def profile_edit_own_note(id):
+    """Öğrencinin kendi paylaştığı notun başlık, sınav türü ve açıklamasını düzenlemesini sağlar."""
+    user = get_current_user()
+    note = db.session.get(Note, id)
+    if not note or note.user_id != user.id:
+        abort(403)
+
+    title = request.form.get('title', '').strip()
+    exam_type = request.form.get('exam_type', note.exam_type).strip()
+    description = request.form.get('description', '').strip()
+
+    if not title:
+        flash('Not başlığı boş bırakılamaz.', 'warning')
+        return redirect(url_for('profile'))
+    if exam_type not in ('Vize', 'Final', 'Genel'):
+        flash('Geçersiz sınav türü seçildi.', 'warning')
+        return redirect(url_for('profile'))
+
+    for val, label in ((title, 'Not başlığı'), (description, 'Açıklama')):
+        is_clean, err_msg = validate_text_content(val, field_label=label)
+        if not is_clean:
+            flash(err_msg, 'danger')
+            return redirect(url_for('profile'))
+
+    note.title = title[:200]
+    note.exam_type = exam_type
+    note.description = description
+    db.session.commit()
+    flash('Not bilgileriniz güncellendi.', 'success')
+    return redirect(url_for('profile'))
+
+
+@app.route('/profil/notlar/<int:id>/sil', methods=['POST'])
+@login_required
+def profile_delete_own_note(id):
+    """Öğrencinin kendi paylaştığı notu kredi suistimali korumasıyla silmesini sağlar."""
+    user = get_current_user()
+    note = db.session.get(Note, id)
+    if not note or note.user_id != user.id:
+        abort(403)
+
+    if not note.is_approved and user.first_upload_note_id == note.id:
+        had_full_bonus = (user.download_credits or 0) >= 5
+        deducted = min(user.download_credits or 0, 5)
+        user.download_credits = max(0, (user.download_credits or 0) - 5)
+        user.first_upload_note_id = None
+        if had_full_bonus:
+            user.first_upload_bonus_granted = False
+        if deducted > 0:
+            record_credit_tx(
+                user,
+                -deducted,
+                f"Onay bekleyen ilk not silindiği için geçici hak düşüldü ({note.course_code})",
+                note_id=note.id,
+            )
+    elif note.is_approved and note.credit_awarded:
+        deducted = min(user.download_credits or 0, 5)
+        user.download_credits = max(0, (user.download_credits or 0) - 5)
+        if deducted > 0:
+            record_credit_tx(
+                user,
+                -deducted,
+                f"Paylaşılan onaylı not silindiği için hak düşüldü ({note.course_code})",
+                note_id=note.id,
+            )
+
+    for nf in note.files:
+        storage.delete_stored_file(app, nf.file_path)
+    storage.delete_stored_file(app, note.file_path)
+    storage.delete_stored_file(app, note.thumb_path)
+    _reopen_fulfilled_request_if_needed(note)
+
+    db.session.delete(note)
+    db.session.commit()
+    flash('Notunuz sistemden silindi.', 'info')
+    return redirect(url_for('profile'))
 
 
 @app.route('/not-yukle')
@@ -898,7 +1245,6 @@ def upload_page():
 
     return render_template(
         'upload.html',
-        departments=DEPARTMENTS,
         academic_catalog=get_academic_catalog_tree(),
         faculty_courses=FACULTY_COURSES,
         target_request=target_request,
@@ -957,14 +1303,29 @@ def requests_page():
     else:
         query = query.order_by(NoteRequest.is_fulfilled.asc(), desc(NoteRequest.want_count), desc(NoteRequest.created_at))
 
-    requests_list = query.all()
+    page = max(1, request.args.get('page', 1, type=int))
+    pagination = query.options(selectinload(NoteRequest.user)).paginate(page=page, per_page=12, error_out=False)
+    requests_list = pagination.items
     open_total = NoteRequest.query.filter_by(is_fulfilled=False).count()
     fulfilled_total = NoteRequest.query.filter_by(is_fulfilled=True).count()
+
+    current_user = get_current_user()
+    wanted_request_ids: set[int] = set()
+    if current_user and requests_list:
+        req_ids = [r.id for r in requests_list]
+        wanted_request_ids = {
+            row[0]
+            for row in NoteRequestWant.query.with_entities(NoteRequestWant.request_id).filter(
+                NoteRequestWant.user_id == current_user.id,
+                NoteRequestWant.request_id.in_(req_ids),
+            ).all()
+        }
 
     return render_template(
         'requests.html',
         requests_list=requests_list,
-        departments=DEPARTMENTS,
+        pagination=pagination,
+        wanted_request_ids=wanted_request_ids,
         academic_catalog=get_academic_catalog_tree(),
         faculty_courses=FACULTY_COURSES,
         open_total=open_total,
@@ -1084,6 +1445,11 @@ def api_suggest_course():
 
     if not department or not name or len(name) < 2:
         return jsonify({'success': False, 'message': 'Lütfen bölüm ve ders adını eksiksiz giriniz.'}), 400
+
+    for field_val, field_label in ((name, 'Ders adı'), (code, 'Ders kodu')):
+        is_clean_val, val_err = validate_text_content(field_val, field_label=field_label)
+        if not is_clean_val:
+            return jsonify({'success': False, 'message': val_err}), 400
 
     try:
         class_level = int(class_level_raw)
@@ -1290,7 +1656,6 @@ def stats_page():
     total_notes = Note.query.filter(approved_filter).count()
     total_downloads = db.session.query(func.coalesce(func.sum(Note.download_count), 0)).filter(approved_filter).scalar() or 0
     total_upvotes = db.session.query(func.coalesce(func.sum(Note.upvotes), 0)).filter(approved_filter).scalar() or 0
-    total_reports = db.session.query(func.coalesce(func.sum(Note.report_count), 0)).scalar() or 0
     total_courses = _count_distinct_approved_courses()
     total_universities = University.query.count()
     total_users = User.query.count()
@@ -1325,16 +1690,12 @@ def stats_page():
 
     top_downloaded = Note.query.filter(approved_filter).order_by(desc(Note.download_count)).limit(5).all()
     top_rated = Note.query.filter(approved_filter).order_by(desc(Note.upvotes - Note.downvotes)).limit(5).all()
-    top_courses = db.session.query(
-        Note.course_code, Note.course_name, func.count(Note.id).label('note_count')
-    ).filter(approved_filter).group_by(Note.course_code, Note.course_name).order_by(desc('note_count')).limit(5).all()
 
     return render_template(
         'stats.html',
         total_notes=total_notes,
         total_downloads=total_downloads,
         total_upvotes=total_upvotes,
-        total_reports=total_reports,
         total_courses=total_courses,
         total_universities=total_universities,
         total_users=total_users,
@@ -1343,7 +1704,6 @@ def stats_page():
         dept_stats=dept_stats,
         top_downloaded=top_downloaded,
         top_rated=top_rated,
-        top_courses=top_courses
     )
 
 
@@ -1615,8 +1975,19 @@ def note_detail(id):
             Note.is_approved == True,
         ).order_by(desc(Note.download_count)).limit(4).all()
 
-    comments = Comment.query.filter_by(note_id=note.id).order_by(desc(Comment.created_at)).all()
+    comments = (
+        Comment.query
+        .options(selectinload(Comment.user))
+        .filter_by(note_id=note.id)
+        .order_by(desc(Comment.created_at))
+        .all()
+    )
     current_user = get_current_user()
+    user_already_reviewed = bool(current_user and any(c.user_id == current_user.id for c in comments))
+    user_vote = None
+    if current_user:
+        existing_vote = NoteVote.query.filter_by(user_id=current_user.id, note_id=note.id).first()
+        user_vote = existing_vote.vote_type if existing_vote else None
     is_bookmarked = bool(
         current_user and Bookmark.query.filter_by(user_id=current_user.id, note_id=note.id).first()
     )
@@ -1638,6 +2009,8 @@ def note_detail(id):
         note_unlocked=note_unlocked,
         can_preview_this_note=can_preview_this_note,
         can_moderate_this_note=can_moderate_this_note,
+        user_already_reviewed=user_already_reviewed,
+        user_vote=user_vote,
     )
 
 
@@ -1729,6 +2102,11 @@ def api_upload():
     if exam_type not in ['Vize', 'Final', 'Genel']:
         return jsonify({'success': False, 'message': 'Geçerli bir sınav türü seçiniz (Vize, Final veya Genel).'}), 400
 
+    for field_val, field_label in ((title, 'Not başlığı'), (course_name, 'Ders adı'), (description, 'Açıklama')):
+        is_clean_val, val_err = validate_text_content(field_val, field_label=field_label)
+        if not is_clean_val:
+            return jsonify({'success': False, 'message': val_err}), 400
+
     fulfilled_request_id = None
     if req_id_raw and req_id_raw.isdigit():
         req_obj = db.session.get(NoteRequest, int(req_id_raw))
@@ -1774,8 +2152,6 @@ def api_upload():
             storage.delete_stored_file(app, key)
         app.logger.error(f"Dosya depolamaya kaydedilirken hata: {exc}")
         return jsonify({'success': False, 'message': 'Dosya depolama alanına kaydedilemedi. Lütfen tekrar deneyiniz.'}), 500
-
-    was_first_upload = bool(current_user and get_user_upload_count(current_user) == 0)
 
     note = Note(
         title=title[:200],
@@ -1850,39 +2226,53 @@ def api_upload():
 
 
 @app.route('/api/vote/<int:id>', methods=['POST'])
+@login_required
 def api_vote(id):
-    """
-    Faydalı / Yetersiz oyu verme, değiştirme veya geri alma API'si.
-    JSON: { "vote_type": "up" | "down", "previous_vote": "up" | "down" | null, "action": "set" | "remove" }
-    """
+    """Kullanıcı bazlı tekilleştirilmiş Faydalı / Yetersiz oyu verme, değiştirme veya geri alma API'si."""
+    user = get_current_user()
     note = db.session.get(Note, id)
     if not note or (not note.is_approved and not session.get('is_admin')):
         return jsonify({'success': False, 'message': 'Not bulunamadı.'}), 404
 
     data = request.get_json(silent=True) or request.form
     vote_type = data.get('vote_type')
-    previous_vote = data.get('previous_vote')
     action = data.get('action', 'set')
 
     if vote_type not in ('up', 'down'):
         return jsonify({'success': False, 'message': 'Geçersiz oy türü. "up" veya "down" olmalıdır.'}), 400
 
+    existing = NoteVote.query.filter_by(user_id=user.id, note_id=note.id).first()
+    active_vote = None
+
     if action == 'remove':
-        if vote_type == 'up':
-            note.upvotes = max(0, note.upvotes - 1)
-        else:
-            note.downvotes = max(0, note.downvotes - 1)
-    else:
-        if previous_vote in ('up', 'down') and previous_vote != vote_type:
-            if previous_vote == 'up':
+        if existing:
+            if existing.vote_type == 'up':
                 note.upvotes = max(0, note.upvotes - 1)
             else:
                 note.downvotes = max(0, note.downvotes - 1)
-
-        if vote_type == 'up':
-            note.upvotes += 1
+            db.session.delete(existing)
+        active_vote = None
+    else:
+        if not existing:
+            db.session.add(NoteVote(user_id=user.id, note_id=note.id, vote_type=vote_type))
+            if vote_type == 'up':
+                note.upvotes += 1
+            else:
+                note.downvotes += 1
+            active_vote = vote_type
+        elif existing.vote_type == vote_type:
+            active_vote = vote_type
         else:
-            note.downvotes += 1
+            if existing.vote_type == 'up':
+                note.upvotes = max(0, note.upvotes - 1)
+            else:
+                note.downvotes = max(0, note.downvotes - 1)
+            if vote_type == 'up':
+                note.upvotes += 1
+            else:
+                note.downvotes += 1
+            existing.vote_type = vote_type
+            active_vote = vote_type
 
     db.session.commit()
 
@@ -1891,25 +2281,35 @@ def api_vote(id):
         'upvotes': note.upvotes,
         'downvotes': note.downvotes,
         'score': note.score,
-        'message': 'Oyunuz başarıyla güncellendi!' if action == 'remove' or previous_vote else 'Oyunuz başarıyla kaydedildi!'
+        'active_vote': active_vote,
+        'message': 'Oyunuz başarıyla güncellendi!' if action == 'remove' or existing else 'Oyunuz başarıyla kaydedildi!'
     })
 
 
 @app.route('/api/report/<int:id>', methods=['POST'])
+@login_required
 def api_report(id):
-    """Hatalı içerik bildirimi API'si (nedeni ve açıklamayı NoteReport tablosuna kaydeder)."""
+    """Hatalı içerik bildirimi API'si (kullanıcı bazlı tekilleştirilmiş ve rate-limit korumalı)."""
+    user = get_current_user()
+    if _is_rate_limited('note_report', f'u:{user.id}', _REPORT_RATE_LIMIT, _LOGIN_WINDOW_SECONDS):
+        return jsonify({'success': False, 'message': 'Çok fazla bildirim gönderdiniz. Lütfen bir süre sonra tekrar deneyiniz.'}), 429
+
     note = db.session.get(Note, id)
     if not note or (not note.is_approved and not session.get('is_admin')):
         return jsonify({'success': False, 'message': 'Not bulunamadı.'}), 404
+
+    if NoteReport.query.filter_by(note_id=note.id, user_id=user.id).first():
+        return jsonify({'success': False, 'message': 'Bu not için zaten incelenmek üzere bir bildirim gönderdiniz.'}), 409
 
     data = request.get_json(silent=True) or request.form
     reason = str(data.get('reason', 'Belirtilmedi')).strip()[:150] or 'Belirtilmedi'
     details = str(data.get('details', '')).strip()[:1000] or None
 
-    report = NoteReport(note_id=note.id, reason=reason, details=details)
+    report = NoteReport(note_id=note.id, user_id=user.id, reason=reason, details=details)
     db.session.add(report)
     note.report_count += 1
     db.session.commit()
+    _record_rate_event('note_report', f'u:{user.id}')
 
     return jsonify({
         'success': True,
@@ -1919,9 +2319,18 @@ def api_report(id):
 
 
 @app.route('/api/notes/<int:id>/comment', methods=['POST'])
+@login_required
 def api_add_comment(id):
-    """Onaylı nota öğrenci yorumu/değerlendirmesi ekler."""
+    """Onaylı nota öğrenci yorumu/değerlendirmesi ekler (giriş zorunlu ve flood korumalı)."""
     is_ajax = request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    current_user = get_current_user()
+    if _is_rate_limited('comment', f'u:{current_user.id}', _COMMENT_RATE_LIMIT, _COMMENT_RATE_WINDOW):
+        msg = 'Çok hızlı yorum gönderiyorsunuz. Lütfen birkaç dakika bekleyiniz.'
+        if is_ajax:
+            return jsonify({'success': False, 'message': msg}), 429
+        flash(msg, 'danger')
+        return redirect(url_for('note_detail', id=id) + '#commentsSection')
+
     note = db.session.get(Note, id)
     if not note or (not note.is_approved and not session.get('is_admin')):
         if is_ajax:
@@ -1929,12 +2338,9 @@ def api_add_comment(id):
         flash('Not bulunamadı.', 'danger')
         return redirect(url_for('index'))
 
-    current_user = get_current_user()
     data = request.get_json(silent=True) or request.form
-    author_name = data.get('author_name', '').strip()
-    if not author_name:
-        author_name = current_user.full_name if current_user else 'Anonim Öğrenci'
     content = data.get('content', '').strip()
+    author_name = f"@{current_user.username}"
 
     if not content:
         if is_ajax:
@@ -1942,22 +2348,33 @@ def api_add_comment(id):
         flash('Lütfen bir yorum veya değerlendirme yazınız.', 'warning')
         return redirect(url_for('note_detail', id=id) + '#commentsSection')
 
+    is_clean_content, content_err = validate_text_content(content, field_label='Yorumunuz')
+    if not is_clean_content:
+        if is_ajax:
+            return jsonify({'success': False, 'message': content_err}), 400
+        flash(content_err, 'danger')
+        return redirect(url_for('note_detail', id=id) + '#commentsSection')
+
     already_reviewed = bool(
-        current_user and Comment.query.filter_by(note_id=note.id, user_id=current_user.id).first()
+        Comment.query.filter_by(note_id=note.id, user_id=current_user.id).first()
+        or CreditTransaction.query.filter(
+            CreditTransaction.user_id == current_user.id,
+            CreditTransaction.note_id == note.id,
+            CreditTransaction.delta > 0,
+        ).first()
     )
 
     comment = Comment(
         note_id=note.id,
         author_name=author_name[:80],
         content=content[:1000],
-        user_id=current_user.id if current_user else None,
+        user_id=current_user.id,
     )
     db.session.add(comment)
 
     review_bonus_granted = False
     if (
-        current_user
-        and note.user_id != current_user.id
+        note.user_id != current_user.id
         and len(content) >= 10
         and (current_user.review_credit_count or 0) < 5
         and not already_reviewed
@@ -1973,6 +2390,7 @@ def api_add_comment(id):
         review_bonus_granted = True
 
     db.session.commit()
+    _record_rate_event('comment', f'u:{current_user.id}')
 
     success_msg = 'Yorumunuz başarıyla paylaşıldı!'
     if review_bonus_granted:
@@ -2019,10 +2437,64 @@ def api_notes():
     })
 
 
+@app.route('/yorumlar/<int:id>/duzenle', methods=['POST'])
+@login_required
+def edit_own_comment(id):
+    """Öğrencinin kendi yorumunu düzenlemesini sağlar."""
+    user = get_current_user()
+    comment = db.session.get(Comment, id)
+    if not comment:
+        abort(404)
+    if comment.user_id != user.id:
+        abort(403)
+
+    content = request.form.get('content', '').strip()
+    target = url_for('note_detail', id=comment.note_id) + '#commentsSection'
+    if not content:
+        flash('Yorum metni boş olamaz.', 'warning')
+        return redirect(target)
+
+    is_clean, err_msg = validate_text_content(content, field_label='Yorumunuz')
+    if not is_clean:
+        flash(err_msg, 'danger')
+        return redirect(target)
+
+    comment.content = content[:1000]
+    db.session.commit()
+    flash('Yorumunuz güncellendi.', 'success')
+    return redirect(target)
+
+
+@app.route('/yorumlar/<int:id>/sil', methods=['POST'])
+@login_required
+def delete_own_comment(id):
+    """Öğrencinin kendi yorumunu silmesini sağlar."""
+    user = get_current_user()
+    comment = db.session.get(Comment, id)
+    if not comment:
+        abort(404)
+    if comment.user_id != user.id:
+        abort(403)
+
+    note_id = comment.note_id
+    db.session.delete(comment)
+    db.session.commit()
+    flash('Yorumunuz silindi.', 'info')
+    return redirect(url_for('note_detail', id=note_id) + '#commentsSection')
+
+
 @app.route('/api/requests', methods=['POST'])
+@login_required
 def api_create_request():
-    """Not isteği panosuna yeni istek ekler."""
+    """Not isteği panosuna yeni istek ekler (giriş zorunlu ve flood korumalı)."""
     current_user = get_current_user()
+    if _is_rate_limited('note_request', f'u:{current_user.id}', _REQUEST_RATE_LIMIT, _LOGIN_WINDOW_SECONDS):
+        msg = 'Çok fazla not isteği oluşturdunuz. Lütfen 10 dakika sonra tekrar deneyiniz.'
+        if _is_json_request() and request.is_json:
+            return jsonify({'success': False, 'message': msg}), 429
+        flash(msg, 'danger')
+        return redirect(url_for('requests_page'))
+
     data = request.get_json(silent=True) or request.form
     title = str(data.get('title', '')).strip()
     university = str(data.get('university', '')).strip()
@@ -2033,9 +2505,15 @@ def api_create_request():
     class_level_raw = str(data.get('class_level', '')).strip()
     exam_type = str(data.get('exam_type', 'Genel')).strip() or 'Genel'
     description = str(data.get('description', '')).strip()
-    requester_name = str(data.get('requester_name', '')).strip()
-    if not requester_name:
-        requester_name = current_user.full_name if current_user else 'Anonim Öğrenci'
+    requester_name = f"@{current_user.username}"
+
+    for field_val, field_label in ((title, 'İstek başlığı'), (description, 'İstek açıklaması')):
+        is_clean_field, field_err = validate_text_content(field_val, field_label=field_label)
+        if not is_clean_field:
+            if _is_json_request() and request.is_json:
+                return jsonify({'success': False, 'message': field_err}), 400
+            flash(field_err, 'danger')
+            return redirect(url_for('requests_page'))
 
     department_explicit = bool(department)
     if not university:
@@ -2104,6 +2582,7 @@ def api_create_request():
     )
     db.session.add(note_req)
     db.session.commit()
+    _record_rate_event('note_request', f'u:{current_user.id}')
 
     if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return jsonify({
@@ -2116,25 +2595,92 @@ def api_create_request():
     return redirect(url_for('requests_page'))
 
 
+@app.route('/not-istekleri/<int:id>/duzenle', methods=['POST'])
+@login_required
+def edit_own_request(id):
+    """Öğrencinin kendi not isteğini düzenlemesini sağlar."""
+    user = get_current_user()
+    req_obj = db.session.get(NoteRequest, id)
+    if not req_obj:
+        abort(404)
+    if req_obj.user_id != user.id:
+        abort(403)
+
+    title = request.form.get('title', '').strip()
+    exam_type = request.form.get('exam_type', req_obj.exam_type).strip()
+    description = request.form.get('description', '').strip()
+
+    if not title:
+        flash('İstek başlığı boş bırakılamaz.', 'warning')
+        return redirect(url_for('requests_page'))
+    if exam_type not in ('Vize', 'Final', 'Genel'):
+        flash('Geçersiz sınav türü seçildi.', 'warning')
+        return redirect(url_for('requests_page'))
+
+    for val, label in ((title, 'İstek başlığı'), (description, 'İstek açıklaması')):
+        is_clean, err_msg = validate_text_content(val, field_label=label)
+        if not is_clean:
+            flash(err_msg, 'danger')
+            return redirect(url_for('requests_page'))
+
+    req_obj.title = title[:200]
+    req_obj.exam_type = exam_type
+    req_obj.description = description[:1000] if description else None
+    db.session.commit()
+    flash('Not isteğiniz güncellendi.', 'success')
+    return redirect(url_for('requests_page'))
+
+
+@app.route('/not-istekleri/<int:id>/sil', methods=['POST'])
+@login_required
+def delete_own_request(id):
+    """Öğrencinin kendi not isteğini silmesini sağlar."""
+    user = get_current_user()
+    req_obj = db.session.get(NoteRequest, id)
+    if not req_obj:
+        abort(404)
+    if req_obj.user_id != user.id:
+        abort(403)
+
+    Note.query.filter_by(fulfilled_request_id=req_obj.id).update({'fulfilled_request_id': None})
+    db.session.delete(req_obj)
+    db.session.commit()
+    flash('Not isteğiniz silindi.', 'info')
+    return redirect(url_for('requests_page'))
+
+
 @app.route('/api/requests/<int:id>/want', methods=['POST'])
+@login_required
 def api_want_request(id):
-    """Not isteği için 'Ben de Arıyorum' sayacını artırır veya geri alır."""
+    """Kullanıcı bazlı tekilleştirilmiş 'Ben de Arıyorum' sayacı API'si."""
+    user = get_current_user()
     note_req = db.session.get(NoteRequest, id)
     if not note_req:
         return jsonify({'success': False, 'message': 'İstek bulunamadı.'}), 404
 
+    if note_req.user_id and note_req.user_id == user.id:
+        return jsonify({'success': False, 'message': 'Kendi oluşturduğunuz not isteğine destek oyu veremezsiniz.'}), 400
+
     data = request.get_json(silent=True) or request.form
     action = data.get('action', 'add')
+    existing = NoteRequestWant.query.filter_by(user_id=user.id, request_id=note_req.id).first()
 
     if action == 'remove':
-        note_req.want_count = max(1, note_req.want_count - 1)
+        if existing:
+            db.session.delete(existing)
+            note_req.want_count = max(1, note_req.want_count - 1)
+        wanted = False
     else:
-        note_req.want_count += 1
+        if not existing:
+            db.session.add(NoteRequestWant(user_id=user.id, request_id=note_req.id))
+            note_req.want_count += 1
+        wanted = True
 
     db.session.commit()
     return jsonify({
         'success': True,
         'want_count': note_req.want_count,
+        'wanted': wanted,
         'message': 'İstek önceliği güncellendi!'
     })
 
@@ -2165,7 +2711,7 @@ def admin_login():
             is_valid = bool(admin_pass) and hmac.compare_digest(password, admin_pass)
 
         if is_valid:
-            _ADMIN_LOGIN_ATTEMPTS.pop(client_ip, None)
+            _clear_rate_events('admin_login', client_ip)
             session['is_admin'] = True
             flash('Yönetici girişi başarılı. Hoş geldiniz!', 'success')
             next_url = request.args.get('next') or request.form.get('next')
@@ -2232,16 +2778,22 @@ def admin_dashboard():
     requests_q = _filter_query_by_moderator_scope(NoteRequest.query, NoteRequest, current_user)
     courses_q = _filter_query_by_moderator_scope(Course.query, Course, current_user)
 
-    pending_notes = pending_q.order_by(desc(Note.created_at)).all()
-    approved_notes = approved_q.order_by(desc(Note.created_at)).all()
-    reported_notes = reported_q.order_by(desc(Note.report_count)).all()
-    all_requests = requests_q.order_by(NoteRequest.is_fulfilled.asc(), desc(NoteRequest.created_at)).limit(50).all()
+    pending_notes = pending_q.options(selectinload(Note.files), selectinload(Note.uploader)).order_by(desc(Note.created_at)).all()
+    approved_notes = approved_q.options(selectinload(Note.files), selectinload(Note.uploader)).order_by(desc(Note.created_at)).all()
+    reported_notes = reported_q.options(selectinload(Note.files), selectinload(Note.uploader)).order_by(desc(Note.report_count)).all()
+    all_requests = requests_q.options(selectinload(NoteRequest.user)).order_by(NoteRequest.is_fulfilled.asc(), desc(NoteRequest.created_at)).limit(50).all()
 
     pending_courses = courses_q.filter(Course.is_approved == False).order_by(desc(Course.created_at)).all()
     approved_courses = courses_q.filter(Course.is_approved == True).order_by(Course.university.asc(), Course.department.asc(), Course.code.asc()).limit(150).all()
 
     if super_admin:
-        recent_comments = Comment.query.order_by(desc(Comment.created_at)).limit(50).all()
+        recent_comments = (
+            Comment.query
+            .options(selectinload(Comment.user), selectinload(Comment.note))
+            .order_by(desc(Comment.created_at))
+            .limit(50)
+            .all()
+        )
         users_list = User.query.order_by(desc(User.created_at)).limit(500).all()
         users_count = User.query.count()
     else:
@@ -2251,6 +2803,7 @@ def admin_dashboard():
                 Note,
                 current_user,
             )
+            .options(selectinload(Comment.user), selectinload(Comment.note))
             .order_by(desc(Comment.created_at))
             .limit(50)
             .all()
@@ -2283,7 +2836,6 @@ def admin_dashboard():
         users_list=users_list,
         pending_courses=pending_courses,
         approved_courses=approved_courses,
-        departments=DEPARTMENTS,
         academic_catalog=academic_catalog,
         pending_count=len(pending_notes),
         approved_count=len(approved_notes),
@@ -2536,6 +3088,9 @@ def admin_delete_note(id):
     if not can_moderate_scope(note.university, note.faculty, note.department):
         abort(403)
 
+    rejection_reason = request.form.get('rejection_reason', '').strip()[:300]
+    reason_text = f' Red gerekçesi: "{rejection_reason}".' if rejection_reason else ''
+
     if not note.is_approved and note.user_id:
         uploader = db.session.get(User, note.user_id)
         if uploader and uploader.first_upload_note_id == note.id:
@@ -2551,10 +3106,25 @@ def admin_delete_note(id):
             create_notification(
                 uploader.id,
                 'Paylaşılan Not Reddedildi',
-                f'"{note.title}" onaylanmadığı için geçici 5 indirme hakkı geri alındı. Yeni bir not yükleyerek tekrar hak kazanabilirsiniz.',
+                f'"{note.title}" onaylanmadığı için geçici 5 indirme hakkı geri alındı.{reason_text} Yeni bir not yükleyerek tekrar hak kazanabilirsiniz.',
                 kind='warning',
                 link_url=url_for('upload_page'),
             )
+        elif uploader:
+            create_notification(
+                uploader.id,
+                'Paylaşılan Not Reddedildi',
+                f'"{note.title}" ({note.course_code}) moderasyon incelemesinde onaylanmadı.{reason_text} Eksikleri gidererek yeniden yükleyebilirsiniz.',
+                kind='warning',
+                link_url=url_for('upload_page'),
+            )
+    elif note.is_approved and note.user_id and rejection_reason:
+        create_notification(
+            note.user_id,
+            'Paylaşılan Not Kaldırıldı',
+            f'"{note.title}" yayından kaldırıldı.{reason_text}',
+            kind='warning',
+        )
 
     for nf in note.files:
         storage.delete_stored_file(app, nf.file_path)
@@ -2783,6 +3353,34 @@ def admin_update_user_credits(id):
 
     db.session.commit()
     flash(f'@{user.username} ({user.full_name}) indirme hakkı {old_credits} -> {new_credits} olarak güncellendi.', 'success')
+    return redirect(target_url)
+
+
+@app.route('/admin/users/<int:id>/reset-password', methods=['POST'])
+@admin_required
+def admin_reset_user_password(id):
+    """Süper yöneticinin şifresini unutan öğrencinin şifresini sıfırlamasını sağlar."""
+    target_url = url_for('admin_dashboard') + '#tab-users'
+    user = db.session.get(User, id)
+    if not user:
+        flash('Kullanıcı bulunamadı.', 'danger')
+        return redirect(target_url)
+
+    new_password = request.form.get('new_password', '').strip()
+    if len(new_password) < 6:
+        flash('Yeni şifre en az 6 karakter olmalıdır.', 'warning')
+        return redirect(target_url)
+
+    user.password_hash = generate_password_hash(new_password)
+    create_notification(
+        user.id,
+        'Şifreniz Yönetici Tarafından Sıfırlandı',
+        'Hesap şifreniz yönetici tarafından sıfırlandı. Giriş yaptıktan sonra Profilim > Hesap Bilgileri bölümünden şifrenizi değiştirebilirsiniz.',
+        kind='warning',
+        link_url=url_for('profile') + '#hesap-bilgileri',
+    )
+    db.session.commit()
+    flash(f'@{user.username} kullanıcısının şifresi başarıyla sıfırlandı.', 'success')
     return redirect(target_url)
 
 

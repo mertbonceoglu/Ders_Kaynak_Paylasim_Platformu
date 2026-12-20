@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+
+{% block title %}Rozetlerim & Katkı Puanım • Açık Not Havuzu{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+        <!-- ÜST BANNER -->
+        <div class="stats-header-banner p-4 p-md-5 mb-4 shadow-sm">
+            <div class="row align-items-center gy-3">
+                <div class="col-lg-8">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <span class="badge bg-teal text-white px-3 py-2 rounded-pill fw-bold">
+                            <i class="fa-solid fa-award me-1"></i> {{ gamification.badges|length }} / {{ gamification.all_badges|length }} Rozet
+                        </span>
+                        <span class="badge bg-warning text-dark px-3 py-2 rounded-pill fw-bold font-monospace">
+                            <i class="fa-solid fa-trophy me-1"></i> {{ gamification.contribution_score }} Puan
+                        </span>
+                    </div>
+                    <h1 class="h2 fw-bold mb-2">Rozetlerim & Katkı Puanım</h1>
+                    <p class="text-light opacity-75 mb-0">
+                        @{{ user.username }} • Paylaşımlarınız, aldığınız indirmeler, faydalı oyları ve değerlendirmelerinizle kazandığınız rozetleri takip edin.
+                    </p>
+                </div>
+                <div class="col-lg-4 text-lg-end">
+                    <a href="{{ url_for('leaderboard_page') }}" class="btn btn-primary-action px-4 py-3 shadow">
+                        <i class="fa-solid fa-ranking-star me-2"></i> Liderlik Tablosunu Gör
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- ÖZET İSTATİSTİK SATIRI -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-lg-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="stat-strip-icon icon-teal flex-shrink-0">
+                            <i class="fa-solid fa-trophy"></i>
+                        </div>
+                        <div>
+                            <div class="small text-muted fw-semibold">Katkı Puanım</div>
+                            <div class="h4 fw-bold text-dark mb-0 font-monospace">{{ gamification.contribution_score }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="stat-strip-icon icon-blue flex-shrink-0">
+                            <i class="fa-solid fa-circle-check"></i>
+                        </div>
+                        <div>
+                            <div class="small text-muted fw-semibold">Onaylı Notlarım</div>
+                            <div class="h4 fw-bold text-dark mb-0 font-monospace">{{ gamification.approved_notes }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="stat-strip-icon icon-amber flex-shrink-0">
+                            <i class="fa-solid fa-download"></i>
+                        </div>
+                        <div>
+                            <div class="small text-muted fw-semibold">Toplam İndirme</div>
+                            <div class="h4 fw-bold text-dark mb-0 font-monospace">{{ gamification.total_downloads }}</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="stat-strip-icon icon-purple flex-shrink-0">
+                            <i class="fa-solid fa-thumbs-up"></i>
+                        </div>
+                        <div>
+                            <div class="small text-muted fw-semibold">Değerlendirme & Beğeni</div>
+                            <div class="h6 fw-bold text-dark mb-0">
+                                {{ gamification.total_upvotes }} Faydalı <span class="text-muted fw-normal">•</span> {{ gamification.comments_count }} Yorum
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- KAZANDIĞIM ROZETLER -->
+        <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+                <h2 class="h5 fw-bold text-dark mb-0">
+                    <i class="fa-solid fa-medal text-warning me-2"></i>Kazandığım Rozetler ({{ gamification.badges|length }})
+                </h2>
+                <a href="{{ url_for('profile') }}" class="btn btn-sm btn-outline-action">
+                    <i class="fa-solid fa-id-card me-1"></i> Profilime Dön
+                </a>
+            </div>
+            {% if gamification.badges %}
+            <div class="row g-3">
+                {% for b in gamification.badges %}
+                <div class="col-md-6 col-lg-4">
+                    <div class="p-3 rounded-3 border bg-light h-100">
+                        <div class="mb-2">
+                            <span class="user-badge-pill badge-{{ b.color }} px-3 py-1 fs-6">
+                                <i class="fa-solid {{ b.icon }} me-2"></i>{{ b.name }}
+                            </span>
+                        </div>
+                        <p class="small text-muted mb-0">{{ b.desc }}</p>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="text-center py-4 text-muted">
+                <i class="fa-solid fa-seedling fs-1 mb-2 opacity-75 text-teal"></i>
+                <p class="small mb-3">Henüz rozet kazanmadınız. İlk ders notunuzu paylaşarak veya değerlendirme yaparak ilk rozetinizi açabilirsiniz!</p>
+                <a href="{{ url_for('upload_page') }}" class="btn btn-primary-action">
+                    <i class="fa-solid fa-cloud-arrow-up me-1"></i> İlk Notumu Paylaş
+                </a>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- TÜM ROZETLER & İLERLEME -->
+        <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
+            <div class="mb-3 pb-2 border-bottom">
+                <h2 class="h5 fw-bold text-dark mb-1">
+                    <i class="fa-solid fa-list-check text-teal me-2"></i>Tüm Rozetler & İlerleme
+                </h2>
+                <p class="small text-muted mb-0">Platformdaki tüm rozetleri ve her bir hedefe ne kadar yaklaştığınızı görün.</p>
+            </div>
+            <div class="row g-3">
+                {% for b in gamification.all_badges %}
+                <div class="col-md-6 col-lg-4">
+                    <div class="p-3 rounded-3 border h-100 d-flex flex-column {% if b.earned %}bg-white{% else %}bg-light badge-card-locked{% endif %}">
+                        <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                            <span class="user-badge-pill badge-{{ b.color }}">
+                                <i class="fa-solid {{ b.icon }} me-1"></i>{{ b.name }}
+                            </span>
+                            {% if b.earned %}
+                            <span class="badge bg-success-subtle text-success border border-success-subtle flex-shrink-0">
+                                <i class="fa-solid fa-check me-1"></i>Kazanıldı
+                            </span>
+                            {% else %}
+                            <span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle flex-shrink-0">
+                                <i class="fa-solid fa-lock me-1"></i>Kilitli
+                            </span>
+                            {% endif %}
+                        </div>
+                        <p class="small text-muted mb-3">{{ b.desc }}</p>
+                        <div class="mt-auto">
+                            {% if b.key == 'faculty_rep' %}
+                            <div class="small fw-semibold text-secondary">
+                                <i class="fa-solid fa-shield-halved me-1 text-teal"></i>
+                                {% if b.earned %}
+                                Aktif gönüllü moderatör olarak görev yapıyorsunuz.
+                                {% else %}
+                                Gönüllü bölüm/fakülte moderatörlüğü ile kazanılır.
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span class="text-muted">{{ b.progress_label }}</span>
+                                <span class="fw-bold font-monospace text-dark">{{ b.current }} / {{ b.target }}</span>
+                            </div>
+                            <div class="progress" style="height: 8px;" role="progressbar" aria-valuenow="{{ b.percent }}" aria-valuemin="0" aria-valuemax="100">
+                                <div class="progress-bar {% if b.earned %}bg-success{% else %}bg-teal{% endif %}" style="width: {{ b.percent }}%;"></div>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- PUANLAMA KURALI BİLGİ ŞERİDİ -->
+        <div class="p-3 rounded-4 border bg-light text-center small text-muted">
+            <i class="fa-solid fa-circle-info text-teal me-1"></i>
+            <strong class="text-dark">Puanlama Kuralı:</strong>
+            Onaylı Not <strong class="text-teal">+20</strong>
+            <span class="mx-2">•</span>
+            İndirme <strong class="text-teal">+2</strong>
+            <span class="mx-2">•</span>
+            Faydalı Oyu <strong class="text-teal">+3</strong>
+            <span class="mx-2">•</span>
+            Yorum <strong class="text-teal">+5</strong>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -19,9 +19,15 @@
                     </p>
                 </div>
                 <div class="col-lg-4 text-lg-end">
+                    {% if current_user %}
                     <button type="button" class="btn btn-primary-action px-4 py-3 shadow" data-bs-toggle="modal" data-bs-target="#createRequestModal">
                         <i class="fa-solid fa-plus-circle me-2"></i> Yeni Not İsteği Oluştur
                     </button>
+                    {% else %}
+                    <a href="{{ url_for('login', next=url_for('requests_page')) }}" class="btn btn-primary-action px-4 py-3 shadow">
+                        <i class="fa-solid fa-plus-circle me-2"></i> Yeni Not İsteği Oluştur
+                    </a>
+                    {% endif %}
                     <div class="small text-light opacity-75 mt-2">
                         {{ open_total }} açık istek • {{ fulfilled_total }} karşılanan istek
                     </div>
@@ -75,13 +81,20 @@
                         </select>
                     </div>
                     <div class="col-lg-3 col-md-4 col-sm-12 d-flex gap-2">
-                        <select name="sort" class="form-select filter-select" aria-label="Sıralama">
+                        <select name="sort" class="form-select filter-select" aria-label="Sıralama" data-default-value="popular">
                             <option value="popular" {% if current_sort == 'popular' %}selected{% endif %}>Popüler</option>
                             <option value="newest" {% if current_sort == 'newest' %}selected{% endif %}>En Yeni</option>
                         </select>
                         <button type="submit" class="btn btn-primary-action px-3 flex-shrink-0" title="Filtrele">
                             <i class="fa-solid fa-filter"></i>
                         </button>
+                        <span id="reqClearWrap" class="d-inline-flex">
+                        {% if current_search or current_university or current_faculty or current_department or current_class or (current_status and current_status != 'open') or (current_sort and current_sort != 'popular') %}
+                        <a href="{{ url_for('requests_page') }}" class="btn btn-outline-action flex-shrink-0" title="Filtreleri Temizle" data-ajax-reset="1">
+                            <i class="fa-solid fa-xmark"></i>
+                        </a>
+                        {% endif %}
+                        </span>
                     </div>
                 </div>
             </form>
@@ -132,12 +145,15 @@
 
                 <div>
                     <div class="note-meta-row">
-                        <span><i class="fa-regular fa-user me-1 text-teal"></i>{{ req.requester_name }}</span>
+                        <span><i class="fa-regular fa-user me-1 text-teal"></i><span class="{% if req.display_requester.startswith('@') %}font-monospace{% endif %}">{{ req.display_requester }}</span></span>
                         <span>{{ req.formatted_date }}</span>
                     </div>
 
                     <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                        <button type="button" class="btn btn-sm btn-outline-action btn-want-request" data-request-id="{{ req.id }}">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-action btn-want-request {% if req.id in wanted_request_ids %}active{% endif %}"
+                                data-request-id="{{ req.id }}"
+                                {% if current_user and req.user_id == current_user.id %}disabled title="Kendi isteğiniz"{% endif %}>
                             <i class="fa-solid fa-hand-sparkles text-teal"></i>
                             <span>Ben de Arıyorum</span>
                             <span class="badge bg-teal ms-1 want-count">{{ req.want_count }}</span>
@@ -154,7 +170,23 @@
                             </a>
                             {% endif %}
 
-                            {% if can_moderate_item(req.university, req.faculty, req.department) %}
+                            {% if current_user and req.user_id == current_user.id %}
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-primary py-1 px-2 btn-edit-own-request"
+                                    data-request-id="{{ req.id }}"
+                                    data-request-title="{{ req.title }}"
+                                    data-request-exam="{{ req.exam_type }}"
+                                    data-request-desc="{{ req.description or '' }}"
+                                    title="İsteğimi Düzenle">
+                                <i class="fa-solid fa-pen-to-square"></i>
+                            </button>
+                            <form method="POST" action="{{ url_for('delete_own_request', id=req.id) }}" class="d-inline" onsubmit="return confirm('Not isteğinizi silmek istediğinize emin misiniz?');">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger py-1 px-2" title="İsteğimi Sil">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </form>
+                            {% elif can_moderate_item(req.university, req.faculty, req.department) %}
                             <form method="POST" action="{{ url_for('admin_delete_request', id=req.id) }}" class="d-inline" onsubmit="return confirm('Bu not isteğini silmek istediğinize emin misiniz?');">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                 <input type="hidden" name="next" value="{{ url_for('requests_page') }}">
@@ -169,6 +201,31 @@
             </div>
             {% endfor %}
         </div>
+        {% if pagination.pages > 1 %}
+        <nav aria-label="Not İstek Sayfaları" class="mt-5">
+            <ul class="pagination justify-content-center flex-wrap gap-1">
+                <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
+                    <a class="page-link rounded-3" href="{{ url_for('requests_page', page=pagination.prev_num, university=current_university, faculty=current_faculty, department=current_department, class_level=current_class, status=current_status, q=current_search, sort=current_sort) if pagination.has_prev else '#' }}" {% if pagination.has_prev %}data-ajax-nav="1" data-ajax-page="1"{% endif %}>
+                        <i class="fa-solid fa-chevron-left"></i>
+                    </a>
+                </li>
+                {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                    {% if p %}
+                    <li class="page-item {% if p == pagination.page %}active{% endif %}">
+                        <a class="page-link rounded-3" href="{{ url_for('requests_page', page=p, university=current_university, faculty=current_faculty, department=current_department, class_level=current_class, status=current_status, q=current_search, sort=current_sort) }}" data-ajax-nav="1" data-ajax-page="1">{{ p }}</a>
+                    </li>
+                    {% else %}
+                    <li class="page-item disabled"><span class="page-link border-0 bg-transparent">…</span></li>
+                    {% endif %}
+                {% endfor %}
+                <li class="page-item {% if not pagination.has_next %}disabled{% endif %}">
+                    <a class="page-link rounded-3" href="{{ url_for('requests_page', page=pagination.next_num, university=current_university, faculty=current_faculty, department=current_department, class_level=current_class, status=current_status, q=current_search, sort=current_sort) if pagination.has_next else '#' }}" {% if pagination.has_next %}data-ajax-nav="1" data-ajax-page="1"{% endif %}>
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </a>
+                </li>
+            </ul>
+        </nav>
+        {% endif %}
         {% else %}
         <div class="empty-state bg-white rounded-4 border p-5">
             <i class="fa-regular fa-clipboard empty-state-icon"></i>
@@ -176,9 +233,15 @@
             <p class="text-muted small mx-auto" style="max-width: 480px;">
                 Seçili filtrelere uygun bir istek yok. Yeni bir not isteği oluşturarak diğer öğrencilerden destek isteyebilirsiniz.
             </p>
+            {% if current_user %}
             <button type="button" class="btn btn-primary-action mt-2" data-bs-toggle="modal" data-bs-target="#createRequestModal">
                 <i class="fa-solid fa-plus-circle me-1"></i> İlk Not İsteğini Oluştur
             </button>
+            {% else %}
+            <a href="{{ url_for('login', next=url_for('requests_page')) }}" class="btn btn-primary-action mt-2">
+                <i class="fa-solid fa-plus-circle me-1"></i> İlk Not İsteğini Oluştur
+            </a>
+            {% endif %}
         </div>
         {% endif %}
         </div>
@@ -283,8 +346,13 @@
                             </select>
                         </div>
                         <div class="col-md-4">
+                            {% if current_user %}
+                            <label for="req_author" class="form-label fw-bold small text-dark">Paylaşım Kimliği</label>
+                            <input type="text" class="form-control filter-select font-monospace" id="req_author" name="requester_name" value="@{{ current_user.username }}" readonly maxlength="80">
+                            {% else %}
                             <label for="req_author" class="form-label fw-bold small text-dark">Rumuz (İsteğe Bağlı)</label>
-                            <input type="text" class="form-control filter-select" id="req_author" name="requester_name" value="{{ current_user.full_name if current_user else '' }}" placeholder="Anonim Öğrenci" maxlength="80">
+                            <input type="text" class="form-control filter-select" id="req_author" name="requester_name" placeholder="Anonim Öğrenci" maxlength="80">
+                            {% endif %}
                         </div>
                     </div>
 
@@ -302,6 +370,47 @@
                     <button type="button" class="btn btn-outline-action" data-bs-dismiss="modal">İptal</button>
                     <button type="submit" class="btn btn-primary-action px-4">
                         <i class="fa-solid fa-paper-plane me-1"></i> İsteği Yayınla
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- KENDİ NOT İSTEĞİNİ DÜZENLEME MODALI -->
+<div class="modal fade" id="editRequestModal" tabindex="-1" aria-labelledby="editRequestModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-bottom py-3 px-4">
+                <h5 class="modal-title fw-bold text-dark" id="editRequestModalLabel">
+                    <i class="fa-solid fa-pen-to-square text-teal me-2"></i>Not İsteğimi Düzenle
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+            <form method="POST" action="#" id="editRequestForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="modal-body p-4">
+                    <div class="mb-3">
+                        <label for="editReqTitle" class="form-label small fw-bold">İstek Başlığı *</label>
+                        <input type="text" class="form-control" id="editReqTitle" name="title" maxlength="200" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="editReqExam" class="form-label small fw-bold">Sınav Türü *</label>
+                        <select class="form-select" id="editReqExam" name="exam_type" required>
+                            <option value="Vize">Vize</option>
+                            <option value="Final">Final</option>
+                            <option value="Genel">Genel</option>
+                        </select>
+                    </div>
+                    <div class="mb-0">
+                        <label for="editReqDesc" class="form-label small fw-bold">Açıklama</label>
+                        <textarea class="form-control" id="editReqDesc" name="description" rows="3" maxlength="1000"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-3 px-4">
+                    <button type="button" class="btn btn-outline-action" data-bs-dismiss="modal">İptal</button>
+                    <button type="submit" class="btn btn-primary-action px-4">
+                        <i class="fa-solid fa-floppy-disk me-1"></i> Kaydet
                     </button>
                 </div>
             </form>
@@ -366,7 +475,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof initAjaxFilter === 'function') {
         initAjaxFilter({
             formId: 'requestFilterForm',
-            swapIds: ['requestsResults'],
+            swapIds: ['requestsResults', 'reqClearWrap'],
+            scrollTargetId: 'requestsResults',
         });
     }
 });

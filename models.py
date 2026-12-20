@@ -8,6 +8,18 @@ def get_utc_now():
     return datetime.now(timezone.utc)
 
 
+SECURITY_QUESTIONS: dict[str, str] = {
+    'first_teacher': 'İlkokul öğretmeninizin adı nedir?',
+    'first_pet': 'İlk evcil hayvanınızın adı nedir?',
+    'mother_birth_city': 'Annenizin doğduğu şehir neresidir?',
+    'childhood_friend': 'Çocukluk dönemindeki en yakın arkadaşınızın adı nedir?',
+    'childhood_street': 'Çocukluğunuzun geçtiği mahalle veya sokağın adı nedir?',
+    'favorite_book_movie': 'Unutamadığınız ilk kitap veya filmin adı nedir?',
+    'highschool_teacher': 'Lisede en sevdiğiniz öğretmeninizin adı veya branşı nedir?',
+    'dream_job': 'Çocukken hayalini kurduğunuz meslek neydi?',
+}
+
+
 def format_turkish_datetime(dt, include_time: bool = False, month_year_only: bool = False) -> str:
     if not dt:
         return ""
@@ -22,6 +34,42 @@ def format_turkish_datetime(dt, include_time: bool = False, month_year_only: boo
     if include_time:
         return f"{base} {dt.strftime('%H:%M')}"
     return base
+
+
+def format_byte_size(num_bytes: int | None) -> str:
+    """İnsan tarafından okunabilir dosya boyutu (B / KB / MB / GB)."""
+    if not num_bytes or num_bytes == 0:
+        return "Bilinmiyor"
+    size = float(num_bytes)
+    for unit in ('B', 'KB', 'MB', 'GB'):
+        if size < 1024.0:
+            return f"{size:.1f} {unit}"
+        size /= 1024.0
+    return f"{size:.1f} TB"
+
+
+_LEVEL_BADGE_CLASSES = {
+    1: "badge-lvl-1",
+    2: "badge-lvl-2",
+    3: "badge-lvl-3",
+    4: "badge-lvl-4",
+    5: "badge-lvl-5",
+    6: "badge-lvl-6",
+}
+
+_EXAM_BADGE_CLASSES = {
+    "Vize": "badge-exam-vize",
+    "Final": "badge-exam-final",
+    "Genel": "badge-exam-genel",
+}
+
+
+def level_badge_class(class_level: int | None) -> str:
+    return _LEVEL_BADGE_CLASSES.get(class_level, "badge-secondary")
+
+
+def exam_badge_class(exam_type: str | None) -> str:
+    return _EXAM_BADGE_CLASSES.get(exam_type, "badge-secondary")
 
 
 class University(db.Model):
@@ -118,7 +166,13 @@ class User(db.Model):
     mod_university = db.Column(db.String(150), nullable=True)
     mod_faculty = db.Column(db.String(150), nullable=True)
     mod_department = db.Column(db.String(150), nullable=True)
+    security_question = db.Column(db.String(60), nullable=True)
+    security_answer_hash = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
+
+    @property
+    def security_question_label(self) -> str:
+        return SECURITY_QUESTIONS.get(self.security_question or '', '')
 
     @property
     def full_name(self) -> str:
@@ -255,14 +309,7 @@ class Note(db.Model):
     @property
     def formatted_size(self):
         """İnsan tarafından okunabilir dosya boyutu (KB / MB)"""
-        if not self.file_size or self.file_size == 0:
-            return "Bilinmiyor"
-        size = float(self.file_size)
-        for unit in ['B', 'KB', 'MB', 'GB']:
-            if size < 1024.0:
-                return f"{size:.1f} {unit}"
-            size /= 1024.0
-        return f"{size:.1f} TB"
+        return format_byte_size(self.file_size)
 
     @property
     def formatted_date(self):
@@ -271,24 +318,11 @@ class Note(db.Model):
 
     @property
     def badge_class_for_level(self):
-        badges = {
-            1: "badge-lvl-1",
-            2: "badge-lvl-2",
-            3: "badge-lvl-3",
-            4: "badge-lvl-4",
-            5: "badge-lvl-5",
-            6: "badge-lvl-6",
-        }
-        return badges.get(self.class_level, "badge-secondary")
+        return level_badge_class(self.class_level)
 
     @property
     def badge_class_for_exam(self):
-        badges = {
-            "Vize": "badge-exam-vize",
-            "Final": "badge-exam-final",
-            "Genel": "badge-exam-genel"
-        }
-        return badges.get(self.exam_type, "badge-secondary")
+        return exam_badge_class(self.exam_type)
 
     def to_dict(self):
         return {
@@ -316,7 +350,7 @@ class Note(db.Model):
             'is_approved': self.is_approved,
             'created_at': self.formatted_date,
             'description': self.description or "",
-            'uploader_name': self.uploader.full_name if self.uploader else None,
+            'uploader_name': f"@{self.uploader.username}" if self.uploader else None,
             'comment_count': len(self.comments) if hasattr(self, 'comments') else 0
         }
 
@@ -348,14 +382,7 @@ class NoteFile(db.Model):
 
     @property
     def formatted_size(self):
-        if not self.file_size or self.file_size == 0:
-            return "Bilinmiyor"
-        size = float(self.file_size)
-        for unit in ['B', 'KB', 'MB', 'GB']:
-            if size < 1024.0:
-                return f"{size:.1f} {unit}"
-            size /= 1024.0
-        return f"{size:.1f} TB"
+        return format_byte_size(self.file_size)
 
     def to_dict(self):
         return {
@@ -384,6 +411,7 @@ class Comment(db.Model):
     created_at = db.Column(db.DateTime, default=get_utc_now)
 
     note = db.relationship('Note', backref=db.backref('comments', cascade='all, delete-orphan', lazy=True))
+    user = db.relationship('User', lazy=True)
 
     def __init__(self, note_id, content, author_name='Anonim Öğrenci', created_at=None, user_id=None):
         self.note_id = note_id
@@ -394,6 +422,12 @@ class Comment(db.Model):
             self.created_at = created_at
 
     @property
+    def display_author(self) -> str:
+        if self.user:
+            return f"@{self.user.username}"
+        return self.author_name or 'Anonim Öğrenci'
+
+    @property
     def formatted_date(self):
         return format_turkish_datetime(self.created_at, month_year_only=True)
 
@@ -401,7 +435,7 @@ class Comment(db.Model):
         return {
             'id': self.id,
             'note_id': self.note_id,
-            'author_name': self.author_name,
+            'author_name': self.display_author,
             'content': self.content,
             'created_at': self.formatted_date
         }
@@ -416,6 +450,7 @@ class NoteReport(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     note_id = db.Column(db.Integer, db.ForeignKey('notes.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
     reason = db.Column(db.String(150), nullable=False)
     details = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
@@ -459,30 +494,25 @@ class NoteRequest(db.Model):
     fulfilled_note_id = db.Column(db.Integer, nullable=True)
     created_at = db.Column(db.DateTime, default=get_utc_now)
 
+    user = db.relationship('User', lazy=True)
+
+    @property
+    def display_requester(self) -> str:
+        if self.user:
+            return f"@{self.user.username}"
+        return self.requester_name or 'Anonim Öğrenci'
+
     @property
     def formatted_date(self):
         return format_turkish_datetime(self.created_at, month_year_only=True)
 
     @property
     def badge_class_for_level(self):
-        badges = {
-            1: "badge-lvl-1",
-            2: "badge-lvl-2",
-            3: "badge-lvl-3",
-            4: "badge-lvl-4",
-            5: "badge-lvl-5",
-            6: "badge-lvl-6",
-        }
-        return badges.get(self.class_level, "badge-secondary")
+        return level_badge_class(self.class_level)
 
     @property
     def badge_class_for_exam(self):
-        badges = {
-            "Vize": "badge-exam-vize",
-            "Final": "badge-exam-final",
-            "Genel": "badge-exam-genel"
-        }
-        return badges.get(self.exam_type, "badge-secondary")
+        return exam_badge_class(self.exam_type)
 
     def to_dict(self):
         return {
@@ -496,7 +526,7 @@ class NoteRequest(db.Model):
             'exam_type': self.exam_type,
             'title': self.title,
             'description': self.description or "",
-            'requester_name': self.requester_name,
+            'requester_name': self.display_requester,
             'want_count': self.want_count,
             'is_fulfilled': self.is_fulfilled,
             'fulfilled_note_id': self.fulfilled_note_id,
@@ -621,3 +651,40 @@ class Notification(db.Model):
     @property
     def formatted_date(self) -> str:
         return format_turkish_datetime(self.created_at, include_time=True)
+
+
+class NoteVote(db.Model):
+    """Kullanıcı bazlı tekilleştirilmiş not faydalı / yetersiz oyları."""
+    __tablename__ = 'note_votes'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'note_id', name='uq_user_note_vote'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    note_id = db.Column(db.Integer, db.ForeignKey('notes.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    vote_type = db.Column(db.String(10), nullable=False)  # 'up' | 'down'
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+
+class NoteRequestWant(db.Model):
+    """Kullanıcı bazlı tekilleştirilmiş 'Ben de Arıyorum' istek destekleri."""
+    __tablename__ = 'note_request_wants'
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'request_id', name='uq_user_request_want'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    request_id = db.Column(db.Integer, db.ForeignKey('note_requests.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now)
+
+
+class RateLimitEvent(db.Model):
+    """Çoklu worker uyumlu veritabanı tabanlı rate-limit ve brute-force kayıtları."""
+    __tablename__ = 'rate_limit_events'
+
+    id = db.Column(db.Integer, primary_key=True)
+    bucket = db.Column(db.String(40), nullable=False, index=True)
+    actor_key = db.Column(db.String(100), nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=get_utc_now, nullable=False, index=True)

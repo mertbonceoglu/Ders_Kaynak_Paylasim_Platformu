@@ -1,23 +1,30 @@
-# Selçuk Üniversitesi Teknoloji Fakültesi — Açık Ders Notu & Kaynak Dayanışma Platformu
+# Açık Not Havuzu — Üniversite Ders Notu & Kaynak Dayanışma Platformu
 
-**Topluma Hizmet Uygulamaları** dersi kapsamında geliştirilmiş; öğrencilerin kayıt veya üyelik zorunluluğu olmadan anonim biçimde ders notu yükleyebildiği, tam sayfa PDF olarak inceleyebildiği, indirebildiği, puanlayabildiği ve eksik notlar için istek açabildiği ücretsiz, reklamsız ve açık kaynaklı akademik dayanışma platformudur.
+**Topluma Hizmet Uygulamaları** dersi kapsamında geliştirilmiş; Selçuk Üniversitesi'nin tüm 24 fakültesi ve eklenen diğer üniversitelerin öğrencilerinin e-posta veya telefon numarası paylaşmadan hızlı hesap açıp `@kullaniciadi` anonimliğiyle ders notu paylaşabildiği, tam sayfa PDF olarak inceleyebildiği, indirebildiği, puanlayabildiği ve eksik notlar için istek açabildiği ücretsiz, reklamsız ve açık kaynaklı akademik dayanışma platformudur.
 
 ---
 
 ## Temel Özellikler
 
-- **Üyelik Gerektirmeyen Anonim Paylaşım:** Öğrenciler hesap açmadan Bologna müfredatından ders seçerek not yükleyebilir ve indirebilir.
-- **Yalnızca PDF Standardı + Çoklu PDF (20 Dosyaya Kadar, Maks. 25 MB) & Toplu ZIP İndirme:** Platformda yalnızca `.pdf` belgeleri kabul edilir ve depolanır. Öğrenciler tek bir PDF yükleyebileceği gibi haftalık slaytlar/notlar için **tek seferde en fazla 20 PDF** (toplam maks. **25 MB**) yükleyebilir; birden fazla PDF içeren kaynaklar tek tıkla **ZIP arşivi** veya dosya dosya indirilebilir.
-- **Sitede Tam PDF Okuyucu (PDF.js) & İlk Sayfa Küçük Resmi:** Notlar indirilmeden önce kartlarda ilk sayfa önizlemesi ve sayfa sayısı görünür; detay sayfasında ve önizleme modalında tüm sayfalar kaydırılabilir PDF okuyucuyla incelenir.
-- **Bologna Ders Kataloğu & Aranabilir Ders Seçici:** Teknoloji Fakültesi bölümlerinin 1–4. sınıf Bologna müfredatıyla Türkçe karakter duyarsız anlık ders arama.
-- **Kart Görünümü (4'lü Kompakt) + Liste Görünümü + Sayfalama:** Önizlemeli 4'lü kart ızgarası veya hızlı taranabilen kompakt liste görünümü arasında geçiş.
-- **Anonim Not İstek Panosu (`/not-istekleri`):** Eksik notlar için istek açma, *"Ben de Arıyorum"* oylaması ve doğrudan isteğe bağlı not yükleme (admin onayladığında istek otomatik karşılandı işaretlenir).
-- **Kapsamlı Yönetici Moderasyon Paneli (`/admin`):**
-  - PDF içeriğinin tamamını indirmeden sitede inceleyip tek tıkla onaylama,
-  - Yüklenen notların başlık, bölüm, ders kodu/adı, sınıf ve sınav türünü düzenleme,
-  - Şikayet nedenlerini görüntüleme ve incelenen şikayetleri temizleme,
-  - Yorum ve istek moderasyonu, CSRF ve brute-force giriş koruması.
-- **SHA-256 Mükerrer Dosya Engeli:** Aynı PDF belgesinin sisteme tekrar tekrar yüklenmesini önler.
+- **E-posta / Telefon Gerektirmeyen Hesap ve `@kullaniciadi` Anonimliği:** Öğrenciler yalnızca temel bilgilerle hızlıca hesap açar. Ad-soyad yalnızca kullanıcının kendi profilinde (`/profil`) ve yetkili yönetim panelinde görünür; yorumlarda, not isteklerinde, liderlik tablosunda, rozet sayfasında ve API yanıtlarında yalnızca `@kullaniciadi` gösterilir.
+- **Kredi Tabanlı Paylaş-İndir Dayanışma Ekonomisi:** İlk ders notunu yükleyen öğrenciye anında geçici **+5 indirme hakkı** açılır; onaylanan her not **+5 hak**, ilk 5 farklı not değerlendirmesi ise **1'er hak** kazandırır. Daha önce açılan ve kendi paylaşılan notlar ücretsizdir.
+- **Yalnızca PDF Standardı + Çoklu PDF (20 Dosyaya Kadar, Maks. 25 MB) & Toplu ZIP İndirme:** Platformda yalnızca `.pdf` belgeleri kabul edilir ve depolanır. Öğrenciler tek seferde **en fazla 20 PDF** (toplam maks. **25 MB**) yükleyebilir; çoklu PDF paketleri tek tıkla **ZIP arşivi** veya tekil dosya olarak indirilebilir.
+- **Sitede Tam PDF Okuyucu (PDF.js) & İlk Sayfa Küçük Resmi:** Kartlarda ilk sayfa önizlemesi ve sayfa sayısı görünür; detay sayfasında ve önizleme modalında tüm sayfalar kaydırılabilir PDF okuyucuyla incelenir.
+- **Çoklu Üniversite / Fakülte / Bölüm Kataloğu & Topluluk Ders Önerileri:** Selçuk Üniversitesi'nin tüm **24 fakültesi** ve Teknoloji Fakültesi **Bologna müfredatı** yerleşik olarak gelir; yönetici panelinden yeni üniversite, fakülte ve bölümler eklenebilir, öğrenciler müfredata yeni ders önerebilir.
+- **Ayrılmış Kullanıcı Sayfaları:**
+  - **Profilim (`/profil`):** Öğrenci kartı, bilgi güncelleme, **Hesap Bilgileri** (mevcut şifre doğrulamalı kullanıcı adı & şifre değiştirme), paylaşılan notlar ve kredi geçmişi.
+  - **Rozetlerim (`/rozetlerim`):** Katkı puanı özeti, kazanılan rozetler ve tüm rozet hedefleri için ilerleme çubukları.
+  - **Kaydedilen Notlarım (`/kaydedilen-notlar`):** Favori notların ayrı listesi ve anlık kaldırma.
+  - **Sınav Takvimi & Bildirimler (`/takvim`):** Yaklaşan sınavlar, eşleşen not önerileri ve otomatik bildirimler.
+  - **Liderlik Tablosu (`/liderlik`):** Öğrenci, fakülte ve üniversite bazlı katkı puanı sıralaması.
+- **Not İstek Panosu (`/not-istekleri`):** Eksik notlar için istek açma, *"Ben de Arıyorum"* oylaması ve doğrudan isteğe bağlı not yükleme (onaylandığında istek otomatik karşılandı işaretlenir).
+- **Uygunsuz İçerik & Rezerve Kullanıcı Adı Filtresi:** Türkçe karakter, leetspeak, harf tekrarı ve harf-harf ayırma atlatmalarını yakalayan otomatik filtre (`content_filter.py`) kayıt, profil güncelleme, kullanıcı adı değiştirme, yorum, not isteği, not yükleme ve ders önerme akışlarında çalışır; `admin`, `moderator`, `yonetici` gibi rezerve adlar engellenir.
+- **Süper Yönetici & Alt Moderatör Paneli (`/admin`):**
+  - Fakülte / bölüm kapsamlı gönüllü alt moderatör atama,
+  - PDF içeriğinin tamamını indirmeden sitede inceleyip onaylama/reddetme (ilk onaylanmamış not reddedildiğinde geçici +5 hak geri alınır),
+  - Not bilgilerini düzenleme, şikayetleri inceleyip temizleme, yorum/istek/ders/katalog ve üye kredi yönetimi,
+  - CSRF ve brute-force giriş koruması.
+- **SHA-256 Mükerrer Dosya Engeli:** Aynı PDF belgesinin veya paketin sisteme tekrar tekrar yüklenmesini önler.
 - **Aydınlık & Karanlık Tema:** Tercihi tarayıcıda saklayan gece çalışma dostu karanlık mod.
 
 ---

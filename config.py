@@ -35,7 +35,6 @@ class Config:
     MAX_SINGLE_PDF_BYTES = 25 * 1024 * 1024  # Tekil PDF maks 25 MB
     MAX_CONTENT_LENGTH = 25 * 1024 * 1024    # Toplam yükleme maks 25 MB
     ALLOWED_PDF_EXTENSIONS = {'pdf'}
-    ALLOWED_EXTENSIONS = {'pdf'}
 
     # Supabase Storage (Canlı ortam kalıcı dosya depolama)
     SUPABASE_URL = os.environ.get('SUPABASE_URL', '').rstrip('/')

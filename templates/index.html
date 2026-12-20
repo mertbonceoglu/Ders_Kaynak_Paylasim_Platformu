@@ -282,11 +282,11 @@
 
                     <div class="note-list-actions">
                         <div class="d-flex align-items-center gap-1">
-                            <button type="button" class="btn-vote" data-note-id="{{ note.id }}" data-vote-type="up" title="Faydalı Buldum">
+                            <button type="button" class="btn-vote {% if user_votes_map.get(note.id) == 'up' %}voted-up{% endif %}" data-note-id="{{ note.id }}" data-vote-type="up" title="Faydalı Buldum">
                                 <i class="fa-regular fa-thumbs-up"></i>
                                 <span class="vote-count">{{ note.upvotes }}</span>
                             </button>
-                            <button type="button" class="btn-vote" data-note-id="{{ note.id }}" data-vote-type="down" title="Yetersiz Buldum">
+                            <button type="button" class="btn-vote {% if user_votes_map.get(note.id) == 'down' %}voted-down{% endif %}" data-note-id="{{ note.id }}" data-vote-type="down" title="Yetersiz Buldum">
                                 <i class="fa-regular fa-thumbs-down"></i>
                                 <span class="vote-count">{{ note.downvotes }}</span>
                             </button>
@@ -371,7 +371,7 @@
                             <div class="vote-group">
                                 <button
                                     type="button"
-                                    class="btn-vote"
+                                    class="btn-vote {% if user_votes_map.get(note.id) == 'up' %}voted-up{% endif %}"
                                     data-note-id="{{ note.id }}"
                                     data-vote-type="up"
                                     title="Faydalı Buldum"
@@ -381,7 +381,7 @@
                                 </button>
                                 <button
                                     type="button"
-                                    class="btn-vote"
+                                    class="btn-vote {% if user_votes_map.get(note.id) == 'down' %}voted-down{% endif %}"
                                     data-note-id="{{ note.id }}"
                                     data-vote-type="down"
                                     title="Yetersiz Buldum"

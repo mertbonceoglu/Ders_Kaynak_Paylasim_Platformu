@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}Kaydedilen Notlarım • Açık Not Havuzu{% endblock %}
+
+{% block content %}
+<section class="py-5">
+    <div class="container">
+        <!-- ÜST BAŞLIK KARTI -->
+        <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
+                <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                        <h1 class="h3 fw-bold text-dark mb-0">
+                            <i class="fa-solid fa-bookmark text-warning me-2"></i>Kaydedilen Notlarım
+                        </h1>
+                        <span class="badge bg-teal rounded-pill px-3 py-2" id="savedNotesCountBadge" data-total-saved="{{ total_saved }}">
+                            {{ total_saved }} Kayıtlı Not
+                        </span>
+                    </div>
+                    <p class="small text-muted mb-0">
+                        Favorilerinize eklediğiniz ders notlarına buradan tek tıkla ulaşabilir ve listenizi düzenleyebilirsiniz.
+                    </p>
+                </div>
+                <a href="{{ url_for('index') }}" class="btn btn-outline-action px-3 py-2">
+                    <i class="fa-solid fa-layer-group me-1"></i> Not Havuzuna Git
+                </a>
+            </div>
+        </div>
+
+        <!-- KAYDEDİLEN NOTLAR GRID -->
+        <div class="row g-3 {% if not saved_items %}d-none{% endif %}" id="savedNotesGrid">
+            {% for item in saved_items %}
+            {% set note = item.note %}
+            <div class="col-md-6 col-lg-4 saved-note-col">
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white h-100 d-flex flex-column">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <span class="course-code-tag py-0 px-2 small">{{ note.course_code }}</span>
+                        <span class="badge-custom {{ note.badge_class_for_exam }}">{{ note.exam_type }}</span>
+                        <span class="badge-custom {{ note.badge_class_for_level }}">{{ note.class_level }}. Sınıf</span>
+                    </div>
+                    <h2 class="h6 fw-bold mb-1">
+                        <a href="{{ url_for('note_detail', id=note.id) }}" class="text-dark text-decoration-none hover-teal">
+                            {{ note.title }}
+                        </a>
+                    </h2>
+                    <div class="small fw-semibold text-teal mb-2">{{ note.course_name }}</div>
+                    <div class="small text-muted mb-3">
+                        <i class="fa-solid fa-university me-1"></i>{{ note.university }} • {{ note.faculty }} • {{ note.department }}
+                    </div>
+                    <div class="d-flex flex-wrap gap-3 small text-muted mb-3 pb-3 border-bottom">
+                        <span><i class="fa-regular fa-file-pdf me-1"></i>{{ note.page_count or 1 }} sayfa{% if note.file_count > 1 %} ({{ note.file_count }} PDF){% endif %}</span>
+                        <span><i class="fa-solid fa-download me-1"></i>{{ note.download_count }}</span>
+                        <span><i class="fa-solid fa-thumbs-up me-1"></i>{{ note.score }}</span>
+                        <span><i class="fa-regular fa-calendar me-1"></i>{{ note.formatted_date }}</span>
+                    </div>
+                    <div class="d-flex gap-2 mt-auto">
+                        <a href="{{ url_for('note_detail', id=note.id) }}" class="btn btn-sm btn-primary-action flex-grow-1">
+                            <i class="fa-solid fa-eye me-1"></i> Notu Aç
+                        </a>
+                        <button type="button"
+                                class="btn btn-sm btn-warning text-dark fw-semibold btn-bookmark"
+                                data-note-id="{{ note.id }}"
+                                data-remove-card="1"
+                                title="Kaydedilenlerden Çıkar">
+                            <i class="fa-solid fa-bookmark me-1"></i>
+                            <span class="bookmark-label">Kaydedilenlerden Çıkar</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+
+        <!-- BOŞ DURUM -->
+        {% if pagination.pages > 1 %}
+        <nav aria-label="Kaydedilen Not Sayfaları" class="mt-5">
+            <ul class="pagination justify-content-center flex-wrap gap-1">
+                <li class="page-item {% if not pagination.has_prev %}disabled{% endif %}">
+                    <a class="page-link rounded-3" href="{{ url_for('saved_notes_page', page=pagination.prev_num) if pagination.has_prev else '#' }}">
+                        <i class="fa-solid fa-chevron-left"></i>
+                    </a>
+                </li>
+                {% for p in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                    {% if p %}
+                    <li class="page-item {% if p == pagination.page %}active{% endif %}">
+                        <a class="page-link rounded-3" href="{{ url_for('saved_notes_page', page=p) }}">{{ p }}</a>
+                    </li>
+                    {% else %}
+                    <li class="page-item disabled"><span class="page-link border-0 bg-transparent">…</span></li>
+                    {% endif %}
+                {% endfor %}
+                <li class="page-item {% if not pagination.has_next %}disabled{% endif %}">
+                    <a class="page-link rounded-3" href="{{ url_for('saved_notes_page', page=pagination.next_num) if pagination.has_next else '#' }}">
+                        <i class="fa-solid fa-chevron-right"></i>
+                    </a>
+                </li>
+            </ul>
+        </nav>
+        {% endif %}
+
+        <div class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white {% if saved_items %}d-none{% endif %}" id="savedNotesEmptyState">
+            <div class="py-3">
+                <i class="fa-regular fa-bookmark fs-1 text-muted opacity-75 mb-3"></i>
+                <h2 class="h5 fw-bold text-dark mb-2">Henüz Kaydedilmiş Notunuz Yok</h2>
+                <p class="small text-muted mb-4">
+                    Beğendiğiniz veya sınav öncesi tekrar bakmak istediğiniz ders notlarını detay sayfasındaki "Notu Kaydet" butonuyla buraya ekleyebilirsiniz.
+                </p>
+                <a href="{{ url_for('index') }}" class="btn btn-primary-action px-4 py-2">
+                    <i class="fa-solid fa-compass me-1"></i> Not Havuzunu Keşfet
+                </a>
+            </div>
+        </div>
+    </div>
+</section>
+{% endblock %}

@@ -3308,19 +3308,21 @@ FACULTY_COURSES = {
 }
 
 
+_TR_FOLD_MAP = str.maketrans({
+    'İ': 'i', 'I': 'i', 'ı': 'i',
+    'Ş': 's', 'ş': 's',
+    'Ğ': 'g', 'ğ': 'g',
+    'Ü': 'u', 'ü': 'u',
+    'Ö': 'o', 'ö': 'o',
+    'Ç': 'c', 'ç': 'c',
+})
+
+
 def tr_fold(text):
     """Türkçe karakterleri ASCII karşılıklarına dönüştürerek küçük harfe çevirir."""
     if not text:
         return ''
-    tr_map = str.maketrans({
-        'İ': 'i', 'I': 'i', 'ı': 'i',
-        'Ş': 's', 'ş': 's',
-        'Ğ': 'g', 'ğ': 'g',
-        'Ü': 'u', 'ü': 'u',
-        'Ö': 'o', 'ö': 'o',
-        'Ç': 'c', 'ç': 'c',
-    })
-    return str(text).translate(tr_map).lower().strip()
+    return str(text).translate(_TR_FOLD_MAP).lower().strip()
 
 
 def get_courses_by_department(dept_key_or_name=None):
@@ -3336,29 +3338,3 @@ def get_courses_by_department(dept_key_or_name=None):
         if k == dept_folded or tr_fold(d['department_name']) == dept_folded or dept_folded in tr_fold(d['department_name']):
             return d['courses']
     return []
-
-
-def find_course(code_or_name):
-    """Kod veya isme göre (Türkçe karakter duyarsız) ders arar."""
-    if not code_or_name:
-        return None
-    val_folded = tr_fold(code_or_name)
-    for d in FACULTY_COURSES.values():
-        for c in d['courses']:
-            if tr_fold(c['code']) == val_folded or tr_fold(c['name']) == val_folded:
-                return c
-    return None
-
-
-# Geriye dönük uyumluluk için Bilgisayar Mühendisliği dersleri sözlüğü
-BOLOGNA_COURSES = {c['code']: c for c in FACULTY_COURSES['ceng']['courses']}
-
-
-def get_course_name(code):
-    c = find_course(code)
-    return c['name'] if c else ''
-
-
-def get_courses_by_class(class_level, dept=None):
-    courses = get_courses_by_department(dept)
-    return [c for c in courses if c['class_level'] == int(class_level)]

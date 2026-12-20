@@ -45,7 +45,12 @@
                     </div>
 
                     <div class="mb-4">
-                        <label for="loginPassword" class="form-label fw-bold small text-dark">Şifre</label>
+                        <div class="d-flex justify-content-between align-items-center mb-1 gap-2 flex-wrap">
+                            <label for="loginPassword" class="form-label fw-bold small text-dark mb-0">Şifre</label>
+                            <a href="{{ url_for('forgot_password') }}" class="small fw-semibold text-teal text-decoration-none">
+                                <i class="fa-solid fa-unlock-keyhole me-1"></i>Şifremi Unuttum / Sıfırla
+                            </a>
+                        </div>
                         <div class="input-group">
                             <span class="input-group-text bg-light text-muted"><i class="fa-solid fa-key"></i></span>
                             <input

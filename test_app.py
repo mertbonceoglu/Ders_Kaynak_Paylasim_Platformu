@@ -30,6 +30,8 @@ def _register_user(
     faculty='Teknoloji Fakültesi',
     department='Bilgisayar Mühendisliği',
     class_level='2',
+    security_question='first_teacher',
+    security_answer='Ayşe Öğretmen',
 ):
     return client.post('/kayit', data={
         'username': username,
@@ -42,6 +44,8 @@ def _register_user(
         'faculty': faculty,
         'department': department,
         'class_level': class_level,
+        'security_question': security_question,
+        'security_answer': security_answer,
     }, follow_redirects=False)
 
 
@@ -407,30 +411,55 @@ def test_unapproved_note_hidden_from_download_and_preview(client):
 
 
 def test_api_vote_and_switch_and_remove(client):
+    # Misafir kullanıcı oy verememeli
+    assert client.post('/api/vote/1', json={'vote_type': 'up'}).status_code == 401
+
+    _register_user(client, username='oy_ogrenci')
     res_up = client.post('/api/vote/1', json={'vote_type': 'up'})
     assert res_up.status_code == 200
     assert res_up.get_json()['upvotes'] == 6
+    assert res_up.get_json()['active_vote'] == 'up'
 
-    # Oyu 'up'tan 'down'a değiştirme
-    res_switch = client.post('/api/vote/1', json={'vote_type': 'down', 'previous_vote': 'up'})
+    # Aynı kullanıcı aynı oyu tekrar atarsa sayaç artmamalı (idempotent)
+    res_dup = client.post('/api/vote/1', json={'vote_type': 'up'})
+    assert res_dup.status_code == 200
+    assert res_dup.get_json()['upvotes'] == 6
+
+    # Oyu 'up'tan 'down'a değiştirme (sunucu tarafı önceki oyu otomatik bilir)
+    res_switch = client.post('/api/vote/1', json={'vote_type': 'down'})
     assert res_switch.status_code == 200
     data = res_switch.get_json()
     assert data['upvotes'] == 5
     assert data['downvotes'] == 2
+    assert data['active_vote'] == 'down'
 
     # Oyu geri alma
     res_remove = client.post('/api/vote/1', json={'vote_type': 'down', 'action': 'remove'})
     assert res_remove.status_code == 200
     assert res_remove.get_json()['downvotes'] == 1
+    assert res_remove.get_json()['active_vote'] is None
+
+    # Olmayan oyu silmeye çalışmak sayacı düşürmemeli
+    res_remove_again = client.post('/api/vote/1', json={'vote_type': 'down', 'action': 'remove'})
+    assert res_remove_again.status_code == 200
+    assert res_remove_again.get_json()['downvotes'] == 1
 
 
 def test_api_report_persists_reason_and_admin_clears(client):
+    # Misafir kullanıcı bildirim gönderememeli
+    assert client.post('/api/report/1', json={'reason': 'Bozuk'}).status_code == 401
+
+    _register_user(client, username='sikayet_ogrenci')
     res = client.post('/api/report/1', json={
         'reason': 'Okunaksız veya Bozuk Belge',
         'details': '3. sayfa çok bulanık'
     })
     assert res.status_code == 200
     assert res.get_json()['report_count'] == 1
+
+    # Aynı kullanıcının aynı nota mükerrer bildirimi engellenmeli
+    res_dup = client.post('/api/report/1', json={'reason': 'Diğer'})
+    assert res_dup.status_code == 409
 
     with app.app_context():
         reps = NoteReport.query.filter_by(note_id=1).all()
@@ -545,10 +574,19 @@ def test_note_request_board_and_fulfillment_flow(client):
     assert req_res.status_code == 201
     req_id = req_res.get_json()['request']['id']
 
-    # 2. Ben de Arıyorum oyu
-    want_res = client.post(f'/api/requests/{req_id}/want', json={'action': 'add'})
+    # 2. İstek sahibi kendi isteğine destek basamamalı; ikinci öğrenci tekilleştirilmiş destek basmalı
+    own_want = client.post(f'/api/requests/{req_id}/want', json={'action': 'add'})
+    assert own_want.status_code == 400
+
+    other_c = app.test_client()
+    _register_user(other_c, username='destek_ogrenci')
+    want_res = other_c.post(f'/api/requests/{req_id}/want', json={'action': 'add'})
     assert want_res.status_code == 200
     assert want_res.get_json()['want_count'] == 2
+    # Aynı kullanıcı tekrar basarsa 2 kalmalı
+    want_dup = other_c.post(f'/api/requests/{req_id}/want', json={'action': 'add'})
+    assert want_dup.status_code == 200
+    assert want_dup.get_json()['want_count'] == 2
 
     # 3. İsteğe bağlı not yükle
     pdf_content = _make_valid_pdf_bytes(pages=2)
@@ -599,6 +637,14 @@ def test_note_detail_and_comment_flow(client):
     assert "Bu Derse Ait Diğer Kaynaklar".encode('utf-8') in res_detail.data
     assert "Şu anda bu derse ait başka bir kaynak bulunmuyor.".encode('utf-8') in res_detail.data
 
+    # Misafir yorum yazamaz, giriş sayfasına yönlendirilir
+    guest_redir = client.post('/api/notes/1/comment', data={
+        'content': 'Misafir yorum denemesi'
+    }, headers={'Accept': 'text/html'}, follow_redirects=False)
+    assert guest_redir.status_code == 302
+    assert '/giris' in guest_redir.headers['Location']
+
+    _register_user(client, username='yorum_ogrenci')
     redir_res = client.post('/api/notes/1/comment', data={
         'author_name': 'Test Ogrencisi',
         'content': 'Harika bir ozet, tesekkurler!'
@@ -610,25 +656,26 @@ def test_note_detail_and_comment_flow(client):
     assert comment_res.status_code == 200
     assert 'text/html' in comment_res.headers['Content-Type']
     assert b"Harika bir ozet" in comment_res.data
-    assert b"Test Ogrencisi" in comment_res.data
-    # Anonim kullanıcı yorum silme butonunu görmemeli
+    assert b"@yorum_ogrenci" in comment_res.data
+    # Normal kullanıcı admin yorum silme rotasını görmemeli (kendi yorumu için /yorumlar/<id>/sil görür)
     assert b"/admin/comments/" not in comment_res.data
 
-    # Admin girişi yapınca not detayında yorum silme butonu görünmeli ve silince not sayfasına dönmeli
-    client.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
-    admin_detail = client.get('/not/1')
+    # Admin girişi yapınca kendi yorumunu silebilen öğrenci dışında admin silme butonu görünmeli
+    other_admin = app.test_client()
+    other_admin.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_detail = other_admin.get('/not/1')
     assert admin_detail.status_code == 200
     assert b"/admin/comments/" in admin_detail.data
 
     with app.app_context():
         cid = Comment.query.filter_by(note_id=1).first().id
 
-    del_res = client.post(f'/admin/comments/{cid}/delete', data={
+    del_res = other_admin.post(f'/admin/comments/{cid}/delete', data={
         'next': '/not/1#commentsSection'
     }, follow_redirects=False)
     assert del_res.status_code == 302
     assert '/not/1#commentsSection' in del_res.headers['Location']
-    assert b"Harika bir ozet" not in client.get('/not/1').data
+    assert b"Harika bir ozet" not in other_admin.get('/not/1').data
 
 
 def test_related_notes_strictly_same_course(client):
@@ -1240,12 +1287,17 @@ def test_leaderboard_and_badges(client):
 
     prof = client.get('/profil')
     assert prof.status_code == 200
-    assert 'İlk Paylaşım'.encode('utf-8') in prof.data
-    assert 'Onaylı Paylaşımcı'.encode('utf-8') in prof.data
+    assert 'Katkı Puanım'.encode('utf-8') not in prof.data
+
+    badges_res = client.get('/rozetlerim')
+    assert badges_res.status_code == 200
+    assert 'İlk Paylaşım'.encode('utf-8') in badges_res.data
+    assert 'Onaylı Paylaşımcı'.encode('utf-8') in badges_res.data
 
     lb = client.get('/liderlik')
     assert lb.status_code == 200
-    assert 'Emre Yıldız'.encode('utf-8') in lb.data
+    assert b'@lider_ogrenci' in lb.data
+    assert 'Emre Yıldız'.encode('utf-8') not in lb.data
     assert 'Teknoloji Fakültesi'.encode('utf-8') in lb.data
     assert 'Selçuk Üniversitesi'.encode('utf-8') in lb.data
 
@@ -1331,15 +1383,16 @@ def test_bookmarks_exam_schedule_and_notifications(client):
     """Favorileme, sınav takvimi ekleme ve eşleşen ders notu onayında otomatik bildirim testleri."""
     _register_user(client, username='takvim_ogrenci')
 
-    # 1. Notu favorilere ekle -> profilde görünmeli -> tekrar tıklayınca çıkmalı
+    # 1. Notu favorilere ekle -> /kaydedilen-notlar sayfasında görünmeli -> tekrar tıklayınca çıkmalı
     bm1 = client.post('/api/bookmarks/1')
     assert bm1.status_code == 200
     assert bm1.get_json()['bookmarked'] is True
-    assert 'İşletim Sistemleri Temel Notları'.encode('utf-8') in client.get('/profil').data
+    assert 'İşletim Sistemleri Temel Notları'.encode('utf-8') in client.get('/kaydedilen-notlar').data
 
     bm2 = client.post('/api/bookmarks/1')
     assert bm2.status_code == 200
     assert bm2.get_json()['bookmarked'] is False
+    assert 'İşletim Sistemleri Temel Notları'.encode('utf-8') not in client.get('/kaydedilen-notlar').data
 
     # 2. Sınav takvimine gelecek tarihli bir ders ekle
     from datetime import date, timedelta
@@ -1662,3 +1715,669 @@ def test_admin_can_view_and_edit_user_credits(client):
     with app.app_context():
         u = db.session.get(User, uid)
         assert u.download_credits == 25
+
+
+def test_profile_account_username_and_password_change(client):
+    """Profildeki Hesap Bilgileri üzerinden kullanıcı adı ve şifre değiştirme doğrulanmalıdır."""
+    other_c = app.test_client()
+    _register_user(other_c, username='dolu_kullanici', password='otherPassword1')
+    _register_user(client, username='ilk_ad', password='eskiSifre123')
+
+    # --- Kullanıcı adı değiştirme hatalı durumları ---
+    bad_pw = client.post('/profil/kullanici-adi', data={
+        'username': 'yeni_ad',
+        'current_password': 'yanlisPassword',
+    }, follow_redirects=True)
+    assert bad_pw.status_code == 200
+    assert 'Mevcut şifreniz hatalı'.encode('utf-8') in bad_pw.data
+
+    bad_fmt = client.post('/profil/kullanici-adi', data={
+        'username': 'a!',
+        'current_password': 'eskiSifre123',
+    }, follow_redirects=True)
+    assert '3-30 karakter'.encode('utf-8') in bad_fmt.data
+
+    taken_ci = client.post('/profil/kullanici-adi', data={
+        'username': 'DOLU_KULLANICI',
+        'current_password': 'eskiSifre123',
+    }, follow_redirects=True)
+    assert 'zaten alınmış'.encode('utf-8') in taken_ci.data
+
+    with app.app_context():
+        assert User.query.filter_by(username='ilk_ad').first() is not None
+
+    # --- Geçerli kullanıcı adı değişikliği ---
+    ok_un = client.post('/profil/kullanici-adi', data={
+        'username': 'yeni_Kullanici.9',
+        'current_password': 'eskiSifre123',
+    }, follow_redirects=True)
+    assert ok_un.status_code == 200
+    assert b'@yeni_Kullanici.9' in ok_un.data
+
+    client.get('/cikis')
+    assert client.post('/giris', data={'username': 'ilk_ad', 'password': 'eskiSifre123'}).status_code == 401
+    assert client.post('/giris', data={'username': 'yeni_kullanici.9', 'password': 'eskiSifre123'}, follow_redirects=False).status_code == 302
+
+    # --- Şifre değiştirme hatalı durumları ---
+    bad_cur = client.post('/profil/sifre', data={
+        'current_password': 'yanlisPassword',
+        'new_password': 'yeniGucluSifre9',
+        'new_password_confirm': 'yeniGucluSifre9',
+    }, follow_redirects=True)
+    assert 'Mevcut şifreniz hatalı'.encode('utf-8') in bad_cur.data
+
+    short_pw = client.post('/profil/sifre', data={
+        'current_password': 'eskiSifre123',
+        'new_password': '123',
+        'new_password_confirm': '123',
+    }, follow_redirects=True)
+    assert 'en az 6 karakter'.encode('utf-8') in short_pw.data
+
+    mismatch_pw = client.post('/profil/sifre', data={
+        'current_password': 'eskiSifre123',
+        'new_password': 'yeniGucluSifre9',
+        'new_password_confirm': 'farkliSifre9',
+    }, follow_redirects=True)
+    assert 'uyuşmuyor'.encode('utf-8') in mismatch_pw.data
+
+    same_pw = client.post('/profil/sifre', data={
+        'current_password': 'eskiSifre123',
+        'new_password': 'eskiSifre123',
+        'new_password_confirm': 'eskiSifre123',
+    }, follow_redirects=True)
+    assert 'aynı olamaz'.encode('utf-8') in same_pw.data
+
+    # --- Geçerli şifre değişikliği ---
+    ok_pw = client.post('/profil/sifre', data={
+        'current_password': 'eskiSifre123',
+        'new_password': 'yeniGucluSifre9',
+        'new_password_confirm': 'yeniGucluSifre9',
+    }, follow_redirects=True)
+    assert ok_pw.status_code == 200
+    assert 'başarıyla güncellendi'.encode('utf-8') in ok_pw.data
+
+    client.get('/cikis')
+    assert client.post('/giris', data={'username': 'yeni_Kullanici.9', 'password': 'eskiSifre123'}).status_code == 401
+    assert client.post('/giris', data={'username': 'yeni_Kullanici.9', 'password': 'yeniGucluSifre9'}, follow_redirects=False).status_code == 302
+
+
+def test_separated_profile_badges_saved_notes_and_dropdown(client):
+    """Profilim, Rozetlerim ve Kaydedilen Notlarım ayrı sayfalar olmalı; açılır menü sadeleşmelidir."""
+    # Girişsiz erişim yönlendirilmeli
+    assert client.get('/rozetlerim', follow_redirects=False).status_code == 302
+    assert client.get('/kaydedilen-notlar', follow_redirects=False).status_code == 302
+    assert client.post('/profil/kullanici-adi', data={'username': 'abc', 'current_password': 'x'}, follow_redirects=False).status_code == 302
+    assert client.post('/profil/sifre', data={'current_password': 'x', 'new_password': 'y', 'new_password_confirm': 'y'}, follow_redirects=False).status_code == 302
+
+    _register_user(client, username='menu_ogrenci')
+
+    prof = client.get('/profil')
+    assert prof.status_code == 200
+    html = prof.data.decode('utf-8')
+
+    # Navbar açılır menü doğrulaması
+    menu_start = html.index('dropdown-menu dropdown-menu-end')
+    menu_end = html.index('</ul>', menu_start)
+    dropdown_html = html[menu_start:menu_end]
+
+    assert 'Profilim' in dropdown_html
+    assert 'Rozetlerim' in dropdown_html
+    assert '/rozetlerim' in dropdown_html
+    assert 'Kaydedilen Notlarım' in dropdown_html
+    assert '/kaydedilen-notlar' in dropdown_html
+    assert 'Sınav Takvimi & Bildirimler' in dropdown_html
+    assert 'Profilim & Rozetlerim' not in dropdown_html
+    assert '/profil#saved-notes' not in dropdown_html
+    assert 'Ders Notu Paylaş (+5 Hak)' not in dropdown_html
+
+    # /profil sadece profil ve hesap bilgileri içermeli
+    assert 'Hesap Bilgileri' in html
+    assert 'id="saved-notes"' not in html
+    assert 'Katkı Puanım' not in html
+
+    # /rozetlerim ve /kaydedilen-notlar ayrı sayfalar olarak 200 dönmeli
+    badges_res = client.get('/rozetlerim')
+    assert badges_res.status_code == 200
+    assert 'Rozetlerim & Katkı Puanım'.encode('utf-8') in badges_res.data
+    assert 'Tüm Rozetler & İlerleme'.encode('utf-8') in badges_res.data
+
+    saved_res = client.get('/kaydedilen-notlar')
+    assert saved_res.status_code == 200
+    assert 'Kaydedilen Notlarım'.encode('utf-8') in saved_res.data
+    assert 'Henüz Kaydedilmiş Notunuz Yok'.encode('utf-8') in saved_res.data
+
+
+def test_anonymity_username_everywhere_no_real_name_leak(client):
+    """Herkese açık sayfalarda ve API'lerde ad-soyad değil yalnızca @kullaniciadi görünmelidir."""
+    _register_user(
+        client,
+        username='anon_ogrenci42',
+        password='gizliPassword42',
+        first_name='Gizli İsim',
+        last_name='Saklı Soyad',
+    )
+
+    # Yorum yazarken farklı author_name gönderilse bile @anon_ogrenci42 kullanılmalı
+    c_res = client.post('/api/notes/1/comment', json={
+        'author_name': 'Sahte İsim',
+        'content': 'Sınav öncesi çok faydalı bir ders notu olmuş, teşekkürler.',
+    })
+    assert c_res.status_code == 200
+    assert c_res.get_json()['comment']['author_name'] == '@anon_ogrenci42'
+
+    # Not isteği oluştururken farklı requester_name gönderilse bile @anon_ogrenci42 kullanılmalı
+    req_res = client.post('/api/requests', json={
+        'title': 'Veri Yapıları Final Notu',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301201',
+        'course_name': 'VERİ YAPILARI',
+        'class_level': 2,
+        'exam_type': 'Final',
+        'requester_name': 'Gizli İsim Saklı Soyad',
+    })
+    assert req_res.status_code == 201
+    assert req_res.get_json()['request']['requester_name'] == '@anon_ogrenci42'
+
+    # Not yükle ve onayla
+    pdf_bytes = _make_valid_pdf_bytes(pages=1)
+    up = client.post('/api/upload', data={
+        'title': 'Anonimlik Test Notu',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'anon.pdf')
+    }, content_type='multipart/form-data').get_json()
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f"/admin/notes/{up['note_id']}/approve")
+
+    # Tüm herkese açık sayfalarda ve JSON API'de gerçek ad-soyad sızmamalı
+    for path in ('/not/1', '/not-istekleri', '/liderlik', '/rozetlerim', '/api/notes'):
+        resp = client.get(path)
+        assert resp.status_code == 200
+        assert 'Gizli İsim'.encode('utf-8') not in resp.data
+        assert 'Saklı Soyad'.encode('utf-8') not in resp.data
+        assert b'@anon_ogrenci42' in resp.data
+
+    # Kullanıcı adı değiştiğinde eski yorum, istek ve liderlikte otomatik güncellenmeli
+    upd_un = client.post('/profil/kullanici-adi', data={
+        'username': 'yeni_rumuz99',
+        'current_password': 'gizliPassword42',
+    }, follow_redirects=True)
+    assert upd_un.status_code == 200
+
+    for path in ('/not/1', '/not-istekleri', '/liderlik'):
+        resp = client.get(path)
+        assert resp.status_code == 200
+        assert b'@yeni_rumuz99' in resp.data
+        assert b'@anon_ogrenci42' not in resp.data
+
+
+def test_content_filter_blocks_profanity_and_allows_academic_turkish(client):
+    """Uygunsuz/rezerve kullanıcı adları ve küfürlü içerikler engellenmeli; akademik Türkçe serbest olmalıdır."""
+    # Kayıtta küfürlü ve rezerve kullanıcı adları engellenmeli
+    blocked_usernames = [
+        'orospu_cocugu',
+        's1kt1r42',
+        'a.m.k_test',
+        'admin',
+        'selcuk_admin',
+        'moderator',
+    ]
+    for bad_un in blocked_usernames:
+        res = _register_user(client, username=bad_un, password='strongPassword1')
+        assert res.status_code == 400, f"Beklenen 400 reddi alınmadı: {bad_un}"
+
+    # Geçerli ve akademik Türkçe çağrışımlı kullanıcı adları kabul edilmeli
+    reg_ok = _register_user(client, username='dokuz_eylul_42', password='strongPassword1')
+    assert reg_ok.status_code == 302
+    other_c = app.test_client()
+    assert _register_user(other_c, username='kampus_ogrencisi', password='strongPassword1').status_code == 302
+
+    # /profil/kullanici-adi üzerinden de uygunsuz ve rezerve adlar engellenmeli
+    for bad_un in ('s1kt1r99', 'yonetici_1', 'a.m.k_user'):
+        res = client.post('/profil/kullanici-adi', data={
+            'username': bad_un,
+            'current_password': 'strongPassword1',
+        }, follow_redirects=True)
+        assert res.status_code == 200
+        with app.app_context():
+            assert User.query.filter_by(username=bad_un).first() is None
+
+    # Yorum eklemede düz, leetspeak, tekrarlı ve harf-harf ayrık küfür engellenmeli
+    blocked_comments = [
+        'Bu not çok boktan siktir git',
+        'Hoca tam s1kt1r biri',
+        'amkkkk bu ne böyle',
+        's i k t i r git buradan',
+        'o.r.o.s.p.u cocugu',
+    ]
+    for bad_c in blocked_comments:
+        res = client.post('/api/notes/1/comment', json={'content': bad_c})
+        assert res.status_code == 400, f"Uygunsuz yorum engellenmedi: {bad_c}"
+
+    # Not isteğinde uygunsuz başlık ve açıklama engellenmeli
+    bad_req = client.post('/api/requests', json={
+        'title': 'siktir vize notu lazım',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': 1,
+        'exam_type': 'Vize',
+    })
+    assert bad_req.status_code == 400
+
+    bad_req_desc = client.post('/api/requests', json={
+        'title': 'Matematik Vize Notu',
+        'description': 'a.m.k kimse paylaşmamış',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': 1,
+        'exam_type': 'Vize',
+    })
+    assert bad_req_desc.status_code == 400
+
+    # Akademik ve gündelik Türkçe kelimeler yanlış pozitif üretmeden kabul edilmeli
+    academic_comment = (
+        'Kampüste sınav haftası çok sıkışık ama veri sıkıştırma ve alçak geçiren '
+        'filtre konularının tamamına dokuz sayfa notla çok iyi değinilmiş, '
+        'mal varlığı hukuku için de faydalı!'
+    )
+    ok_c = client.post('/api/notes/1/comment', json={'content': academic_comment})
+    assert ok_c.status_code == 200
+    assert ok_c.get_json()['success'] is True
+
+
+def test_project_cleanup_upload_filter_review_banner_and_leaderboard_stats(client):
+    """Not yükleme/ders önerisi içerik filtresi, yorum bonus kutusu, bekleyen not uyarısı ve optimize sorgular doğrulanmalıdır."""
+    _register_user(client, username='temizlik_test', password='strongPassword1')
+    pdf_bytes = _make_valid_pdf_bytes(pages=1)
+
+    # 1. /api/upload küfürlü başlık/açıklamayı 400 ile reddetmeli
+    bad_up = client.post('/api/upload', data={
+        'title': 'siktir vize özeti',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'bad_title.pdf'),
+    }, content_type='multipart/form-data')
+    assert bad_up.status_code == 400
+
+    bad_up_desc = client.post('/api/upload', data={
+        'title': 'Temiz Başlık',
+        'description': 'a.m.k notlar çok kötü',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'bad_desc.pdf'),
+    }, content_type='multipart/form-data')
+    assert bad_up_desc.status_code == 400
+
+    # 2. /api/courses/suggest küfürlü ders adını/kodunu 400 ile reddetmeli
+    bad_course = client.post('/api/courses/suggest', json={
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'code': 'MAT1',
+        'name': 'o.r.o.s.p.u dersi',
+        'class_level': 1,
+    })
+    assert bad_course.status_code == 400
+
+    # 3. Öğrenci ilk yorumdan önce +1 hak kutusunu görmeli; yorumdan sonra görmemeli
+    before_detail = client.get('/not/1')
+    assert before_detail.status_code == 200
+    assert '+1 indirme hakkı'.encode('utf-8') in before_detail.data
+
+    c_res = client.post('/api/notes/1/comment', json={
+        'content': 'Sınav hazırlığı için gerçekten çok faydalı bir kaynak olmuş.'
+    })
+    assert c_res.status_code == 200
+    assert c_res.get_json()['review_bonus_granted'] is True
+
+    after_detail = client.get('/not/1')
+    assert after_detail.status_code == 200
+    assert 'Bu notu en az 10 karakter ile değerlendirerek'.encode('utf-8') not in after_detail.data
+
+    # 4. Onay bekleyen not detayında yönetici uyarısı görünmeli
+    ok_up = client.post('/api/upload', data={
+        'title': 'Onay Bekleyen Test Notu',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf_bytes), 'pending_banner.pdf'),
+    }, content_type='multipart/form-data')
+    assert ok_up.status_code == 201
+    pending_id = ok_up.get_json()['note_id']
+
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    pending_detail = admin_c.get(f'/not/{pending_id}')
+    assert pending_detail.status_code == 200
+    assert 'henüz onay bekliyor'.encode('utf-8') in pending_detail.data
+
+    # 5. Optimize edilen get_leaderboards ve get_academic_catalog_tree doğru sonuç üretmeli
+    from academic_catalog import get_academic_catalog_tree
+    from gamification import get_leaderboards
+    with app.app_context():
+        tree = get_academic_catalog_tree()
+        assert len(tree) >= 1
+        selcuk = next(u for u in tree if u['name'] == 'Selçuk Üniversitesi')
+        assert len(selcuk['faculties']) == 24
+
+        boards = get_leaderboards()
+        student_row = next(r for r in boards['students'] if r['user'].username == 'temizlik_test')
+        assert student_row['total_uploads'] == 1
+        assert student_row['comments_count'] == 1
+        assert student_row['contribution_score'] == 5
+
+
+def test_password_recovery_via_security_question_and_admin_reset(client):
+    """Gizli soru ile 5 aşamalı şifre sıfırlama, rate-limit, profilde soru güncelleme ve admin şifre sıfırlama doğrulanmalıdır."""
+    login_page = client.get('/giris')
+    assert login_page.status_code == 200
+    assert b'/sifre-sifirla' in login_page.data
+
+    _register_user(
+        client,
+        username='kurtarma_test',
+        password='ilkSifre123',
+        first_name='Mert',
+        last_name='Bönceoğlu',
+        birth_date='2003-08-21',
+        security_question='first_teacher',
+        security_answer='Ayşe Öğretmen',
+    )
+    client.get('/cikis')
+
+    # Yanlış bilgilerle 4 deneme -> 400
+    bad_cases = [
+        {'first_name': 'Yanlış'},
+        {'last_name': 'Yanlış'},
+        {'birth_date': '2000-01-01'},
+        {'security_question': 'first_pet'},
+    ]
+    base_payload = {
+        'username': 'kurtarma_test',
+        'first_name': 'Mert',
+        'last_name': 'Bönceoğlu',
+        'birth_date': '2003-08-21',
+        'security_question': 'first_teacher',
+        'security_answer': 'Ayşe Öğretmen',
+        'new_password': 'yeniSifre99',
+        'new_password_confirm': 'yeniSifre99',
+    }
+    for override in bad_cases:
+        res = client.post('/sifre-sifirla', data={**base_payload, **override})
+        assert res.status_code == 400
+
+    # 5. hatalı cevap -> 400, 6. deneme -> 429 rate-limit
+    assert client.post('/sifre-sifirla', data={**base_payload, 'security_answer': 'Yanlış Cevap'}).status_code == 400
+    assert client.post('/sifre-sifirla', data=base_payload).status_code == 429
+
+    # Rate-limit sıfırla -> Türkçe/büyük-küçük harf farkına rağmen başarılı sıfırlama
+    reset_admin_rate_limit()
+    ok_reset = client.post('/sifre-sifirla', data={
+        **base_payload,
+        'first_name': 'MERT',
+        'last_name': 'BONCEOGLU',
+        'security_answer': 'AYSE OGRETMEN',
+    }, follow_redirects=False)
+    assert ok_reset.status_code == 302
+    assert '/giris' in ok_reset.headers['Location']
+
+    assert client.post('/giris', data={'username': 'kurtarma_test', 'password': 'ilkSifre123'}).status_code == 401
+    assert client.post('/giris', data={'username': 'kurtarma_test', 'password': 'yeniSifre99'}, follow_redirects=False).status_code == 302
+
+    # Profil üzerinden gizli soru güncelleme
+    upd_sq = client.post('/profil/gizli-soru', data={
+        'current_password': 'yeniSifre99',
+        'security_question': 'first_pet',
+        'security_answer': 'Pamuk',
+    }, follow_redirects=True)
+    assert upd_sq.status_code == 200
+    assert 'güncellendi'.encode('utf-8') in upd_sq.data
+    with app.app_context():
+        u = User.query.filter_by(username='kurtarma_test').first()
+        assert u.security_question == 'first_pet'
+        uid = u.id
+
+    # Admin panelinden şifre sıfırlama + kullanıcıya bildirim
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    adm_reset = admin_c.post(f'/admin/users/{uid}/reset-password', data={
+        'new_password': 'GeciciPass42',
+    }, follow_redirects=False)
+    assert adm_reset.status_code == 302
+    with app.app_context():
+        assert Notification.query.filter_by(user_id=uid).count() >= 2
+
+    client.get('/cikis')
+    assert client.post('/giris', data={'username': 'kurtarma_test', 'password': 'GeciciPass42'}, follow_redirects=False).status_code == 302
+
+
+def test_user_own_content_edit_delete_rejection_reason_and_pagination(client):
+    """Kendi not/yorum/istek düzenleme-silme, red gerekçesi bildirimi ve sayfalama doğrulanmalıdır."""
+    _register_user(client, username='icerik_sahibi', password='strongPassword1')
+    other_c = app.test_client()
+    _register_user(other_c, username='baska_ogrenci', password='strongPassword1')
+
+    # 1. Kendi notunu yükle, düzenle, başkasının düzenlemesine 403, reddedildiğinde gerekçe bildirimi
+    pdf1 = _make_valid_pdf_bytes(pages=1)
+    up1 = client.post('/api/upload', data={
+        'title': 'İlk Yüklenen Not',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf1), 'own1.pdf'),
+    }, content_type='multipart/form-data').get_json()
+    nid1 = up1['note_id']
+
+    assert other_c.post(f'/profil/notlar/{nid1}/duzenle', data={'title': 'Hack', 'exam_type': 'Vize'}).status_code == 403
+    assert client.post(f'/profil/notlar/{nid1}/duzenle', data={
+        'title': 'Güncel Başlık',
+        'exam_type': 'Final',
+        'description': 'Düzenlenmiş açıklama',
+    }, follow_redirects=False).status_code == 302
+    with app.app_context():
+        n1 = db.session.get(Note, nid1)
+        assert n1.title == 'Güncel Başlık'
+        assert n1.exam_type == 'Final'
+
+    # Admin red gerekçesiyle reddedince öğrenciye bildirimde gerekçe gitmeli
+    admin_c = app.test_client()
+    admin_c.post('/admin/login', data={'password': 'test-guclu-sifre-99'})
+    admin_c.post(f'/admin/notes/{nid1}/reject', data={'rejection_reason': 'Okunaksız veya Bulanık Sayfalar — 2. sayfa kesik'})
+    with app.app_context():
+        u = User.query.filter_by(username='icerik_sahibi').first()
+        notif = Notification.query.filter_by(user_id=u.id).order_by(Notification.id.desc()).first()
+        assert notif is not None
+        assert 'Okunaksız veya Bulanık Sayfalar' in notif.message
+        assert u.download_credits == 0
+        assert u.first_upload_bonus_granted is False
+
+    # Kendi notunu silince geçici kredi geri alınmalı
+    pdf2 = _make_valid_pdf_bytes(pages=2)
+    up2 = client.post('/api/upload', data={
+        'title': 'Silinecek Notum',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301152',
+        'course_name': 'FİZİK-1',
+        'class_level': '1',
+        'exam_type': 'Vize',
+        'files': (io.BytesIO(pdf2), 'own2.pdf'),
+    }, content_type='multipart/form-data').get_json()
+    nid2 = up2['note_id']
+    assert up2['credits'] == 5
+    client.post(f'/profil/notlar/{nid2}/sil')
+    with app.app_context():
+        u = User.query.filter_by(username='icerik_sahibi').first()
+        assert db.session.get(Note, nid2) is None
+        assert u.download_credits == 0
+
+    # 2. Kendi yorumunu düzenle/sil; silip tekrar yorum yazınca 2. kez +1 kredi verilmemeli
+    c1 = client.post('/api/notes/1/comment', json={'content': 'İlk faydalı değerlendirme mesajı'}).get_json()
+    assert c1['review_bonus_granted'] is True
+    cid = c1['comment']['id']
+    assert other_c.post(f'/yorumlar/{cid}/duzenle', data={'content': 'Yetkisiz'}).status_code == 403
+    client.post(f'/yorumlar/{cid}/duzenle', data={'content': 'Güncellenmiş yorum içeriği!'})
+    with app.app_context():
+        assert db.session.get(Comment, cid).content == 'Güncellenmiş yorum içeriği!'
+    client.post(f'/yorumlar/{cid}/sil')
+    c2 = client.post('/api/notes/1/comment', json={'content': 'Tekrar yazılan uzun yorum içeriği'}).get_json()
+    assert c2['review_bonus_granted'] is False
+
+    # 3. Kendi not isteğini düzenle/sil
+    req_j = client.post('/api/requests', json={
+        'title': 'İlk İstek Başlığı',
+        'university': 'Selçuk Üniversitesi',
+        'faculty': 'Teknoloji Fakültesi',
+        'department': 'Bilgisayar Mühendisliği',
+        'course_code': '3301151',
+        'course_name': 'MATEMATİK-1',
+        'class_level': 1,
+        'exam_type': 'Vize',
+    }).get_json()
+    rid = req_j['request']['id']
+    assert other_c.post(f'/not-istekleri/{rid}/sil').status_code == 403
+    client.post(f'/not-istekleri/{rid}/duzenle', data={'title': 'Güncel İstek', 'exam_type': 'Final', 'description': 'Detay'})
+    with app.app_context():
+        assert db.session.get(NoteRequest, rid).title == 'Güncel İstek'
+    client.post(f'/not-istekleri/{rid}/sil')
+    with app.app_context():
+        assert db.session.get(NoteRequest, rid) is None
+
+    # 4. /not-istekleri ve /kaydedilen-notlar sayfalama (?page=2)
+    with app.app_context():
+        u = User.query.filter_by(username='icerik_sahibi').first()
+        for i in range(14):
+            db.session.add(NoteRequest(
+                university='Selçuk Üniversitesi',
+                faculty='Teknoloji Fakültesi',
+                department='Bilgisayar Mühendisliği',
+                course_code=f'REQ{i:02d}',
+                course_name=f'DERS {i}',
+                class_level=1,
+                exam_type='Vize',
+                title=f'Sayfa Test İstek {i:02d}',
+                user_id=u.id,
+            ))
+            extra_note = Note(
+                title=f'Kaydedilen Test Not {i:02d}',
+                university='Selçuk Üniversitesi',
+                faculty='Teknoloji Fakültesi',
+                department='Bilgisayar Mühendisliği',
+                course_code=f'BM{i:02d}',
+                course_name=f'DERS BM {i}',
+                class_level=1,
+                exam_type='Final',
+                file_path='test_bil101.pdf',
+                is_approved=True,
+            )
+            db.session.add(extra_note)
+            db.session.flush()
+            db.session.add(Bookmark(user_id=u.id, note_id=extra_note.id))
+        db.session.commit()
+
+    req_p2 = client.get('/not-istekleri?page=2')
+    assert req_p2.status_code == 200
+    assert b'Sayfa Test' in req_p2.data
+    assert b'page=1' in req_p2.data
+
+    saved_p2 = client.get('/kaydedilen-notlar?page=2')
+    assert saved_p2.status_code == 200
+    assert b'Kaydedilen Test Not' in saved_p2.data
+    assert b'14 Kay' in saved_p2.data
+
+
+def test_content_filter_no_false_positives_on_names_and_turkish_words(client):
+    """Masum ad-soyadlar, Türkçe ekler (-yarak/-tasak), şık ifadeleri ve bölüm terimleri engellenmemeli; gerçek küfürler engellenmelidir."""
+    from content_filter import validate_username_content, validate_text_content
+
+    safe_usernames = [
+        'hasankasikci', 'hasan_kasikci', 'hassaikai', 'besiktas_1903',
+        'isik_asik', 'habibnejat', 'necipnejat', 'tolgavatansever',
+        'aktassakir', 'bektassakir', 'usluturk', 'adamcik', 'camcik_42',
+        'g_07', 'sg_2004', 'oc_1903',
+    ]
+    for un in safe_usernames:
+        ok, err = validate_username_content(un)
+        assert ok is True, f"Masum kullanıcı adı yanlışlıkla engellendi: {un} ({err})"
+
+    # Kayıt akışı: Kaşıkçı ve Şık soyadları ile kullanıcı adları kabul edilmeli
+    c1 = app.test_client()
+    r1 = _register_user(
+        c1, username='hasankasikci', password='strongPassword1',
+        first_name='Hasan', last_name='Kaşıkçı',
+    )
+    assert r1.status_code == 302
+
+    c2 = app.test_client()
+    r2 = _register_user(
+        c2, username='hassaikai', password='strongPassword1',
+        first_name='Deniz', last_name='Şık',
+    )
+    assert r2.status_code == 302
+
+    # Masum Türkçe cümleler ve akademik/mühendislik terimleri
+    safe_comments = [
+        'Bu notu okuyarak, formülleri uygulayarak ve tek tek hesaplayarak sınava hazırlandım.',
+        'Konuları atasak bile sınavda çok sık çıkıyor; 2. soruda B şıkkı (veya C sikki) çözümü çok şıktır, cıvatayı sıktırmak ve öç duygusu teması da iyi anlatılmış.',
+        'Yazdığım kodumun çıktısı, PIC programlama, otomotiv retarder fren sistemi, retard tablet, fagot konçertosu ve Nijerya ekonomisi notları harika.',
+    ]
+    for text in safe_comments:
+        ok, err = validate_text_content(text, field_label='Yorum')
+        assert ok is True, f"Masum yorum yanlışlıkla engellendi: {text} ({err})"
+        res = c1.post('/api/notes/1/comment', json={'content': text})
+        assert res.status_code == 200, f"Yorum API yanlışlıkla reddetti: {text}"
+
+    # Gerçek küfürler ve atlatma girişimleri hala engellenmeli
+    blocked_usernames = [
+        'sik', 'hasan_sik', 'sik42', 's1kt1r42', 'a.m.k_test',
+        'yarrak123', 'yarrrrak_1', 'amcik42', 'ibne_99',
+        'tassak1', 'asshole_1', 'g0t_42',
+    ]
+    for bad_un in blocked_usernames:
+        ok, _ = validate_username_content(bad_un)
+        assert ok is False, f"Uygunsuz kullanıcı adı engellenmedi: {bad_un}"
+
+    blocked_comments = [
+        'siktir git', 'yarrrrak gibi', 'bu ne yarak', 'amcik',
+        'tassssak', 'amına kodumun', 'sen tam bir oç',
+        'sen bir pic', 'SEN BIR PIC', 'faggot', 'nigger', 'asshole',
+    ]
+    for bad_c in blocked_comments:
+        ok, _ = validate_text_content(bad_c, field_label='Yorum')
+        assert ok is False, f"Uygunsuz yorum filtreden kaçtı: {bad_c}"
+        res = c1.post('/api/notes/1/comment', json={'content': bad_c})
+        assert res.status_code == 400, f"Yorum API uygunsuz yorumu reddetmedi: {bad_c}"
+

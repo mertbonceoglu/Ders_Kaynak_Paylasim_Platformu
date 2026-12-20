@@ -3,23 +3,13 @@ import random
 from datetime import datetime, timedelta, timezone
 
 try:
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
     HAS_PIL = True
 except ImportError:
     HAS_PIL = False
 
 from app import app, db
 from models import Note, Comment
-
-# Renk paleti
-COLORS = [
-    ("#0f766e", "#14b8a6"), # Teal / Turkuaz (Selçuk Üniversitesi tonları)
-    ("#1e3a8a", "#3b82f6"), # Royal Blue
-    ("#4338ca", "#6366f1"), # Indigo
-    ("#065f46", "#10b981"), # Emerald
-    ("#831843", "#ec4899"), # Rose
-    ("#7c2d12", "#f97316"), # Amber / Orange
-]
 
 SAMPLE_NOTES = [
     # --- BİLGİSAYAR MÜHENDİSLİĞİ ---
@@ -240,25 +230,19 @@ SAMPLE_NOTES = [
 ]
 
 
-def create_sample_document(file_path, file_type, course_code, course_name, title, exam_type):
-    """Pillow kütüphanesi varsa şık önizleme dosyası, yoksa standart minimal dosya oluşturur."""
+def create_sample_document(file_path, course_code, course_name, title, exam_type):
+    """Pillow kütüphanesi varsa şık önizleme PDF'i, yoksa standart minimal PDF oluşturur."""
     if not HAS_PIL:
-        if file_type.lower() == 'pdf':
-            pdf_data = (
-                b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
-                b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
-                b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n"
-                b"4 0 obj\n<< /Length 55 >>\nstream\nBT /F1 18 Tf 50 700 Td (Selcuk Uni Bilgisayar Muh - Ders Notu) Tj ET\nendstream\nendobj\n"
-                b"xref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000206 00000 n \n"
-                b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n310\n%%EOF\n"
-            )
-            with open(file_path, 'wb') as f:
-                f.write(pdf_data)
-        else:
-            # 1x1 piksel şeffaf PNG binary
-            png_data = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc\xf8\xff\xff?\x00\x05\xfe\x02\xfe\xa7\x35\x81\x84\x00\x00\x00\x00IEND\xaeB`\x82'
-            with open(file_path, 'wb') as f:
-                f.write(png_data)
+        pdf_data = (
+            b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+            b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n"
+            b"4 0 obj\n<< /Length 55 >>\nstream\nBT /F1 18 Tf 50 700 Td (Selcuk Uni Bilgisayar Muh - Ders Notu) Tj ET\nendstream\nendobj\n"
+            b"xref\n0 5\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000206 00000 n \n"
+            b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n310\n%%EOF\n"
+        )
+        with open(file_path, 'wb') as f:
+            f.write(pdf_data)
         return
 
     width, height = 1200, 1600
@@ -311,12 +295,7 @@ def create_sample_document(file_path, file_type, course_code, course_name, title
     draw.rectangle([(0, height - 70), (width, height)], fill=(15, 23, 42))
     draw.text((60, height - 45), "Ders Notu ve Kaynak Dayanışma Platformu • Lisans: Açık Not Havuzu (CC-BY)", fill=(148, 163, 184))
 
-    if file_type.lower() == 'pdf':
-        img.save(file_path, "PDF", resolution=100.0)
-    elif file_type.lower() in ['jpg', 'jpeg']:
-        img.save(file_path, "JPEG", quality=90)
-    else:
-        img.save(file_path, "PNG")
+    img.save(file_path, "PDF", resolution=100.0)
 
 
 def seed():
@@ -339,10 +318,9 @@ def seed():
 
             # Dosyayı diske oluştur
             create_sample_document(
-                file_full_path, 
-                item['file_type'],
-                item['course_code'], 
-                item['course_name'], 
+                file_full_path,
+                item['course_code'],
+                item['course_name'],
                 item['title'],
                 item['exam_type']
             )
@@ -376,9 +354,9 @@ def seed():
         # İlk birkaç nota örnek öğrenci yorumları ekle
         sample_notes = Note.query.limit(3).all()
         sample_comments = [
-            ("Ali Yılmaz", "Konu anlatımı ve örnek çözümler çok anlaşılır hazırlanmış, eline sağlık!"),
-            ("Zeynep K.", "Çok temiz ve anlaşılır özetlenmiş, özellikle grafik ve şekiller çok net. Teşekkürler."),
-            ("Mert Demir", "Final çalışması için mükemmel kaynak. Formül kağıdı kısmı çok işime yaradı.")
+            ("@ali_ceng", "Konu anlatımı ve örnek çözümler çok anlaşılır hazırlanmış, eline sağlık!"),
+            ("@zeynep_42", "Çok temiz ve anlaşılır özetlenmiş, özellikle grafik ve şekiller çok net. Teşekkürler."),
+            ("@mert_ee", "Final çalışması için mükemmel kaynak. Formül kağıdı kısmı çok işime yaradı.")
         ]
         for note in sample_notes:
             if Comment.query.filter_by(note_id=note.id).count() == 0:

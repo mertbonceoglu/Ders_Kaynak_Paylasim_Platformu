@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Yönetici Kontrol Paneli • Selçuk Üniversitesi Teknoloji Fakültesi{% endblock %}
+{% block title %}Yönetici Kontrol Paneli • Açık Not Havuzu{% endblock %}
 
 {% block content %}
 <div class="container py-4">
@@ -181,8 +181,8 @@
                                         {% if note.uploader %}
                                         <div class="text-muted" style="font-size: 0.72rem;"><i class="fa-regular fa-user me-1"></i>{{ note.uploader.full_name }} (@{{ note.uploader.username }})</div>
                                         {% endif %}
-                                        <span class="badge {{ note.badge_class_for_level }} small mt-1">{{ note.class_level }}. Sınıf</span>
-                                        <span class="badge {{ note.badge_class_for_exam }} small mt-1">{{ note.exam_type }}</span>
+                                        <span class="badge-custom {{ note.badge_class_for_level }} mt-1">{{ note.class_level }}. Sınıf</span>
+                                        <span class="badge-custom {{ note.badge_class_for_exam }} mt-1">{{ note.exam_type }}</span>
                                     </td>
                                     <td>
                                         <div class="fw-semibold text-dark">{{ note.title }}</div>
@@ -223,12 +223,13 @@
                                                     <i class="fa-solid fa-check me-1"></i> Onayla
                                                 </button>
                                             </form>
-                                            <form method="POST" action="{{ url_for('admin_delete_note', id=note.id) }}" class="d-inline" onsubmit="return confirm('Bu notu reddedip kalıcı olarak silmek istediğinize emin misiniz?');">
-                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Reddet ve Sil">
-                                                    <i class="fa-solid fa-trash"></i>
-                                                </button>
-                                            </form>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-outline-danger btn-admin-reject"
+                                                    data-note-id="{{ note.id }}"
+                                                    data-note-title="{{ note.course_code }} - {{ note.title }}"
+                                                    title="Reddet ve Sil">
+                                                <i class="fa-solid fa-trash"></i>
+                                            </button>
                                         </div>
                                     </td>
                                 </tr>
@@ -273,8 +274,8 @@
                                         <div class="small text-muted">{{ note.course_name }}</div>
                                         <div class="small text-teal">{{ note.department }}</div>
                                         <div class="text-muted" style="font-size: 0.72rem;">{{ note.university }} • {{ note.faculty }}</div>
-                                        <span class="badge {{ note.badge_class_for_level }} small mt-1">{{ note.class_level }}. Sınıf</span>
-                                        <span class="badge {{ note.badge_class_for_exam }} small mt-1">{{ note.exam_type }}</span>
+                                        <span class="badge-custom {{ note.badge_class_for_level }} mt-1">{{ note.class_level }}. Sınıf</span>
+                                        <span class="badge-custom {{ note.badge_class_for_exam }} mt-1">{{ note.exam_type }}</span>
                                     </td>
                                     <td>
                                         <div class="fw-semibold text-dark">{{ note.title }}</div>
@@ -421,12 +422,13 @@
                                                 </button>
                                             </form>
                                             {% endif %}
-                                            <form method="POST" action="{{ url_for('admin_delete_note', id=note.id) }}" class="d-inline" onsubmit="return confirm('Bu şikayet edilen notu kalıcı olarak silmek istediğinize emin misiniz?');">
-                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                                <button type="submit" class="btn btn-sm btn-danger" title="Kalıcı Sil">
-                                                    <i class="fa-solid fa-trash me-1"></i> Sil
-                                                </button>
-                                            </form>
+                                            <button type="button"
+                                                    class="btn btn-sm btn-danger btn-admin-reject"
+                                                    data-note-id="{{ note.id }}"
+                                                    data-note-title="{{ note.course_code }} - {{ note.title }}"
+                                                    title="Kalıcı Sil">
+                                                <i class="fa-solid fa-trash me-1"></i> Sil
+                                            </button>
                                         </div>
                                     </td>
                                 </tr>
@@ -466,7 +468,7 @@
                                 {% for c in comments %}
                                 <tr>
                                     <td><span class="badge bg-light text-dark border">#{{ c.id }}</span></td>
-                                    <td><div class="fw-bold text-dark small">{{ c.author_name }}</div></td>
+                                    <td><div class="fw-bold text-dark small {% if c.display_author.startswith('@') %}font-monospace{% endif %}">{{ c.display_author }}</div></td>
                                     <td>
                                         {% if c.note %}
                                         <a href="{{ url_for('note_detail', id=c.note_id) }}" target="_blank" class="text-decoration-none fw-semibold small text-teal">
@@ -529,7 +531,7 @@
                                     </td>
                                     <td>
                                         <div class="fw-semibold text-dark small">{{ req.title }}</div>
-                                        <div class="text-muted" style="font-size: 0.75rem;">{{ req.requester_name }} • {{ req.formatted_date }}</div>
+                                        <div class="text-muted" style="font-size: 0.75rem;">{{ req.display_requester }} • {{ req.formatted_date }}</div>
                                     </td>
                                     <td><span class="badge bg-teal">{{ req.want_count }} Kişi</span></td>
                                     <td>
@@ -954,6 +956,13 @@
                                             <span class="badge bg-light text-secondary border">Öğrenci</span>
                                             {% endif %}
                                             <button type="button"
+                                                    class="btn btn-sm btn-outline-warning btn-admin-reset-pw"
+                                                    data-user-id="{{ u.id }}"
+                                                    data-username="{{ u.username }}"
+                                                    title="Şifre Sıfırla">
+                                                <i class="fa-solid fa-key me-1"></i> Şifre
+                                            </button>
+                                            <button type="button"
                                                     class="btn btn-sm btn-outline-primary btn-admin-role"
                                                     data-user-payload='{{ {"id": u.id, "full_name": u.full_name, "username": u.username, "role": u.role, "mod_university": u.mod_university or u.university, "mod_faculty": u.mod_faculty or u.faculty, "mod_department": u.mod_department or ""}|tojson }}'>
                                                 <i class="fa-solid fa-user-gear me-1"></i> Yetki
@@ -1026,6 +1035,44 @@
     </div>
 </div>
 {% endif %}
+
+<!-- ADMIN ŞİFRE SIFIRLAMA MODALI -->
+<div class="modal fade" id="adminResetPasswordModal" tabindex="-1" aria-labelledby="adminResetPasswordModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header border-bottom py-3 px-4">
+                <h5 class="modal-title fw-bold text-dark" id="adminResetPasswordModalLabel">
+                    <i class="fa-solid fa-key text-warning me-2"></i>Öğrenci Şifresini Sıfırla
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+            <form method="POST" action="#" id="adminResetPasswordForm" autocomplete="off">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">
+                        <strong id="resetPwUsernameLabel" class="text-dark font-monospace"></strong> hesabı için yeni bir geçici şifre belirleyin.
+                    </p>
+                    <div class="mb-2">
+                        <label for="adminResetNewPassword" class="form-label small fw-bold">Yeni Şifre (En Az 6 Karakter) *</label>
+                        <div class="input-group">
+                            <input type="text" class="form-control font-monospace" id="adminResetNewPassword" name="new_password" minlength="6" placeholder="Yeni geçici şifre" required>
+                            <button type="button" class="btn btn-outline-action" id="btnGenerateTempPassword" title="Güçlü Geçici Şifre Üret">
+                                <i class="fa-solid fa-wand-magic-sparkles me-1"></i> Üret
+                            </button>
+                        </div>
+                        <div class="form-text small text-muted">Bu şifreyi öğrenciyle güvenle paylaşabilirsiniz; giriş yaptıktan sonra Profilim > Hesap Bilgileri ekranından değiştirmesi önerilir.</div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top py-3 px-4">
+                    <button type="button" class="btn btn-outline-action" data-bs-dismiss="modal">İptal</button>
+                    <button type="submit" class="btn btn-primary-action px-4">
+                        <i class="fa-solid fa-floppy-disk me-1"></i> Şifreyi Sıfırla
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 
 <!-- ADMIN NOT DÜZENLEME MODALI -->
 <div class="modal fade" id="adminEditNoteModal" tabindex="-1" aria-labelledby="adminEditModalLabel" aria-hidden="true">

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Yönetici Girişi • Selçuk Üniversitesi Teknoloji Fakültesi{% endblock %}
+{% block title %}Yönetici Girişi • Açık Not Havuzu{% endblock %}
 
 {% block content %}
 <div class="container py-5">
@@ -15,7 +15,7 @@
                     <p class="text-white-50 small mb-0">İçerik onay ve moderasyon girişi</p>
                 </div>
                 <div class="card-body p-4">
-                    <form method="POST" action="{{ url_for('admin_login', next=request.args.get('next')) }}" autocomplete="off">
+                    <form method="POST" action="{{ url_for('admin_login', next=request.args.get('next')) if request.args.get('next') else url_for('admin_login') }}" autocomplete="off">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <div class="mb-3">
                             <label for="password" class="form-label fw-semibold text-secondary small">Yönetici Şifresi</label>

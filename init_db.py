@@ -45,6 +45,8 @@ def ensure_schema(app) -> None:
                 ('mod_university', "ALTER TABLE users ADD COLUMN mod_university VARCHAR(150)"),
                 ('mod_faculty', "ALTER TABLE users ADD COLUMN mod_faculty VARCHAR(150)"),
                 ('mod_department', "ALTER TABLE users ADD COLUMN mod_department VARCHAR(150)"),
+                ('security_question', "ALTER TABLE users ADD COLUMN security_question VARCHAR(60)"),
+                ('security_answer_hash', "ALTER TABLE users ADD COLUMN security_answer_hash VARCHAR(255)"),
             ],
             'note_requests': [
                 ('university', "ALTER TABLE note_requests ADD COLUMN university VARCHAR(150) DEFAULT 'Selçuk Üniversitesi' NOT NULL"),
@@ -53,6 +55,9 @@ def ensure_schema(app) -> None:
             ],
             'comments': [
                 ('user_id', "ALTER TABLE comments ADD COLUMN user_id INTEGER"),
+            ],
+            'note_reports': [
+                ('user_id', "ALTER TABLE note_reports ADD COLUMN user_id INTEGER"),
             ],
         }
 

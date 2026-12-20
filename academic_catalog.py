@@ -4,6 +4,8 @@ Selçuk Üniversitesi'nin tüm 24 fakültesini ve tüm bölümlerini varsayılan
 yönetici panelinden eklenen diğer üniversitelerle birlikte ağaç yapısını sunar.
 """
 
+from sqlalchemy.orm import selectinload
+
 from models import db, University, Faculty, Department
 from bologna_courses import tr_fold
 
@@ -298,7 +300,11 @@ def seed_academic_catalog() -> dict[str, int]:
 
 def get_academic_catalog_tree() -> list[dict]:
     """Tüm üniversite -> fakülte -> bölüm ağacını JSON uyumlu sıralı liste olarak döndürür."""
-    universities = University.query.all()
+    universities = (
+        University.query
+        .options(selectinload(University.faculties).selectinload(Faculty.departments))
+        .all()
+    )
     universities_sorted = sorted(universities, key=lambda u: tr_fold(u.name))
     tree = []
     for uni in universities_sorted:

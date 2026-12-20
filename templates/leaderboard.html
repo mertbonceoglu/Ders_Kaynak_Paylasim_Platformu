@@ -14,12 +14,12 @@
                     </span>
                     <h1 class="h2 fw-bold mb-2">Üniversite & Fakülte Liderlik Tablosu</h1>
                     <p class="text-light opacity-75 mb-0">
-                        Onaylı ders notu paylaşarak, beğeni ve indirme alarak katkı puanınızı yükseltin; üniversitenizi ve fakültenizi zirveye taşıyın.
+                        Sıralama, kazanılan rozetlerin zorluk seviyelerine göre verdiği <strong>rozet puanlarının toplamına</strong> göre belirlenir. Daha zor rozetler açarak üniversitenizi ve fakültenizi zirveye taşıyın.
                     </p>
                 </div>
                 <div class="col-lg-4 text-lg-end">
                     <a href="{{ url_for('upload_page') }}" class="btn btn-primary-action px-4 py-3 shadow">
-                        <i class="fa-solid fa-cloud-arrow-up me-2"></i> Not Paylaş & Puan Kazan
+                        <i class="fa-solid fa-cloud-arrow-up me-2"></i> Not Paylaş & Rozet Kazan
                     </a>
                 </div>
             </div>
@@ -90,7 +90,7 @@
                                     <th>Üniversite / Fakülte / Bölüm</th>
                                     <th class="text-center">Onaylı Not</th>
                                     <th class="text-center">İndirme</th>
-                                    <th class="text-end">Katkı Puanı</th>
+                                    <th class="text-end">Rozet Puanı</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -102,11 +102,14 @@
                                         </span>
                                     </td>
                                     <td>
-                                        <div class="fw-bold text-dark font-monospace mb-1">@{{ row.user.username }}</div>
+                                        <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+                                            <span class="fw-bold text-dark font-monospace">@{{ row.user.username }}</span>
+                                            <span class="small text-muted">{{ row.badges|length }} rozet</span>
+                                        </div>
                                         {% if row.badges %}
                                         <div class="d-flex flex-wrap gap-1">
                                             {% for b in row.badges %}
-                                            <span class="user-badge-pill badge-{{ b.color }}" title="{{ b.desc }}">
+                                            <span class="user-badge-pill badge-{{ b.color }}" title="{{ b.desc }} ({{ b.difficulty }} • +{{ b.points }} Puan)">
                                                 <i class="fa-solid {{ b.icon }} me-1"></i>{{ b.name }}
                                             </span>
                                             {% endfor %}
@@ -146,6 +149,7 @@
                                 <tr>
                                     <th style="width: 70px;">Sıra</th>
                                     <th>Üniversite & Fakülte</th>
+                                    <th class="text-center">Toplam Rozet</th>
                                     <th class="text-center">Onaylı Not</th>
                                     <th class="text-center">Toplam İndirme</th>
                                     <th class="text-center">Faydalı Oyu</th>
@@ -160,7 +164,8 @@
                                         <div class="fw-bold text-dark">{{ frow.faculty }}</div>
                                         <div class="small text-muted">{{ frow.university }}</div>
                                     </td>
-                                    <td class="text-center fw-bold">{{ frow.note_count }}</td>
+                                    <td class="text-center fw-bold text-teal">{{ frow.badge_count }}</td>
+                                    <td class="text-center fw-semibold">{{ frow.note_count }}</td>
                                     <td class="text-center text-muted">{{ frow.downloads }}</td>
                                     <td class="text-center text-muted">{{ frow.upvotes }}</td>
                                     <td class="text-end"><span class="badge bg-teal fs-6 px-3 py-1 font-monospace">{{ frow.score }}</span></td>
@@ -187,6 +192,7 @@
                                 <tr>
                                     <th style="width: 70px;">Sıra</th>
                                     <th>Üniversite</th>
+                                    <th class="text-center">Toplam Rozet</th>
                                     <th class="text-center">Onaylı Not</th>
                                     <th class="text-center">Toplam İndirme</th>
                                     <th class="text-center">Faydalı Oyu</th>
@@ -198,7 +204,8 @@
                                 <tr>
                                     <td><span class="lb-rank lb-rank-{{ loop.index if loop.index <= 3 else 'other' }}">#{{ loop.index }}</span></td>
                                     <td><div class="fw-bold text-dark">{{ urow.university }}</div></td>
-                                    <td class="text-center fw-bold">{{ urow.note_count }}</td>
+                                    <td class="text-center fw-bold text-teal">{{ urow.badge_count }}</td>
+                                    <td class="text-center fw-semibold">{{ urow.note_count }}</td>
                                     <td class="text-center text-muted">{{ urow.downloads }}</td>
                                     <td class="text-center text-muted">{{ urow.upvotes }}</td>
                                     <td class="text-end"><span class="badge bg-teal fs-6 px-3 py-1 font-monospace">{{ urow.score }}</span></td>
@@ -215,6 +222,18 @@
                 {% endif %}
             </div>
         </div>
+        </div>
+
+        <!-- SIRALAMA KURALI BİLGİ ŞERİDİ -->
+        <div class="mt-4 p-3 rounded-4 border bg-light text-center small text-muted">
+            <i class="fa-solid fa-circle-info text-teal me-1"></i>
+            <strong class="text-dark">Sıralama Kuralı:</strong>
+            Her öğrenci, kazandığı rozetlerin zorluk puanlarını toplar
+            (<strong class="text-teal">Başlangıç +15–25</strong> • <strong class="text-teal">Orta +40–65</strong> • <strong class="text-teal">Zor +100–150</strong> • <strong class="text-teal">Efsane +250–300</strong> • <strong class="text-teal">Özel +150</strong>).
+            Fakülte ve üniversite puanları, bağlı öğrencilerin rozet puanları toplamıdır.
+            {% if current_user %}
+            <a href="{{ url_for('badges_page') }}" class="fw-bold text-teal text-decoration-none ms-1">Rozetlerimi Gör →</a>
+            {% endif %}
         </div>
     </div>
 </section>

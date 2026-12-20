@@ -1266,7 +1266,11 @@ def test_teknoloji_fakultesi_all_5_departments_and_course_suggestion_pool(client
 
 
 def test_leaderboard_and_badges(client):
-    """Liderlik tablosu ve profil rozetleri katkı verilerine göre çalışmalıdır."""
+    """Liderlik tablosu 15 zorluk seviyeli rozetin puan toplamına göre sıralamalıdır."""
+    from gamification import BADGE_DEFINITIONS, compute_user_gamification, get_leaderboards
+
+    assert len(BADGE_DEFINITIONS) == 15
+
     _register_user(client, username='lider_ogrenci', first_name='Emre', last_name='Yıldız')
     pdf_bytes = _make_valid_pdf_bytes(pages=1)
     up = client.post('/api/upload', data={
@@ -1291,15 +1295,88 @@ def test_leaderboard_and_badges(client):
 
     badges_res = client.get('/rozetlerim')
     assert badges_res.status_code == 200
-    assert 'İlk Paylaşım'.encode('utf-8') in badges_res.data
-    assert 'Onaylı Paylaşımcı'.encode('utf-8') in badges_res.data
+    badges_html = badges_res.data.decode('utf-8')
+    assert 'İlk Paylaşım' in badges_html
+    assert 'Onaylı Paylaşımcı' in badges_html
+    assert '2 / 15 Rozet' in badges_html
+    assert '+15 Puan' in badges_html
+    assert '+250 Puan' in badges_html
+    assert '+300 Puan' in badges_html
+
+    # İkinci öğrenci daha zor rozetler kazansın (İlk Paylaşım +15, Onaylı Paylaşımcı +25,
+    # Arşiv Mimarı +120, Faydalı Kalem +65, İstek Kurtarıcı +40 = 265 puan)
+    other_c = app.test_client()
+    _register_user(
+        other_c,
+        username='rozet_ustasi',
+        first_name='Ayşe',
+        last_name='Yılmaz',
+        faculty='Hukuk Fakültesi',
+        department='Hukuk',
+    )
+    with app.app_context():
+        u1 = User.query.filter_by(username='lider_ogrenci').first()
+        u2 = User.query.filter_by(username='rozet_ustasi').first()
+        g1 = compute_user_gamification(u1)
+        assert g1['contribution_score'] == 40  # 15 + 25
+
+        heavy_note = Note(
+            title='Büyük Arşiv Notu',
+            university='Selçuk Üniversitesi',
+            faculty='Hukuk Fakültesi',
+            department='Hukuk',
+            course_code='HUK500',
+            course_name='ANAYASA HUKUKU',
+            class_level=2,
+            exam_type='Final',
+            file_path='test_bil101.pdf',
+            page_count=120,
+            upvotes=12,
+            download_count=5,
+            is_approved=True,
+            user_id=u2.id,
+        )
+        db.session.add(heavy_note)
+        db.session.flush()
+        db.session.add(NoteRequest(
+            university='Selçuk Üniversitesi',
+            faculty='Hukuk Fakültesi',
+            department='Hukuk',
+            course_code='HUK500',
+            course_name='ANAYASA HUKUKU',
+            class_level=2,
+            exam_type='Final',
+            title='Anayasa Final Notu İsteği',
+            is_fulfilled=True,
+            fulfilled_note_id=heavy_note.id,
+        ))
+        db.session.commit()
+
+        g2 = compute_user_gamification(u2)
+        assert g2['contribution_score'] == 265
+        assert {b['key'] for b in g2['badges']} == {
+            'first_share', 'approved_contributor', 'request_hero', 'helpful_author', 'encyclopedia'
+        }
+
+        boards = get_leaderboards()
+        assert boards['students'][0]['user'].username == 'rozet_ustasi'
+        assert boards['students'][0]['contribution_score'] == 265
+        assert boards['students'][1]['user'].username == 'lider_ogrenci'
+        assert boards['students'][1]['contribution_score'] == 40
+        assert boards['faculties'][0]['faculty'] == 'Hukuk Fakültesi'
+        assert boards['faculties'][0]['score'] == 265
+        assert boards['universities'][0]['score'] == 305
 
     lb = client.get('/liderlik')
     assert lb.status_code == 200
     assert b'@lider_ogrenci' in lb.data
+    assert b'@rozet_ustasi' in lb.data
     assert 'Emre Yıldız'.encode('utf-8') not in lb.data
+    assert 'Ayşe Yılmaz'.encode('utf-8') not in lb.data
     assert 'Teknoloji Fakültesi'.encode('utf-8') in lb.data
     assert 'Selçuk Üniversitesi'.encode('utf-8') in lb.data
+    lb_students_html = lb.data.split(b'id="lb-students"', 1)[1].split(b'id="lb-faculties"', 1)[0]
+    assert lb_students_html.index(b'@rozet_ustasi') < lb_students_html.index(b'@lider_ogrenci')
 
 
 def test_sub_moderator_role_assignment_and_scope_enforcement(client):
@@ -2106,7 +2183,7 @@ def test_project_cleanup_upload_filter_review_banner_and_leaderboard_stats(clien
         student_row = next(r for r in boards['students'] if r['user'].username == 'temizlik_test')
         assert student_row['total_uploads'] == 1
         assert student_row['comments_count'] == 1
-        assert student_row['contribution_score'] == 5
+        assert student_row['contribution_score'] == 30  # İlk Paylaşım (15) + İlk Değerlendirme (15)
 
 
 def test_password_recovery_via_security_question_and_admin_reset(client):

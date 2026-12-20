@@ -2,6 +2,15 @@
 
 {% block title %}Rozetlerim & Katkı Puanım • Açık Not Havuzu{% endblock %}
 
+{% macro tier_class(difficulty) -%}
+{%- if difficulty == 'Başlangıç' -%}baslangic
+{%- elif difficulty == 'Orta' -%}orta
+{%- elif difficulty == 'Zor' -%}zor
+{%- elif difficulty == 'Efsane' -%}efsane
+{%- else -%}ozel
+{%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 <section class="py-5">
     <div class="container">
@@ -14,12 +23,12 @@
                             <i class="fa-solid fa-award me-1"></i> {{ gamification.badges|length }} / {{ gamification.all_badges|length }} Rozet
                         </span>
                         <span class="badge bg-warning text-dark px-3 py-2 rounded-pill fw-bold font-monospace">
-                            <i class="fa-solid fa-trophy me-1"></i> {{ gamification.contribution_score }} Puan
+                            <i class="fa-solid fa-trophy me-1"></i> {{ gamification.contribution_score }} / {{ gamification.max_badge_score }} Rozet Puanı
                         </span>
                     </div>
                     <h1 class="h2 fw-bold mb-2">Rozetlerim & Katkı Puanım</h1>
                     <p class="text-light opacity-75 mb-0">
-                        @{{ user.username }} • Paylaşımlarınız, aldığınız indirmeler, faydalı oyları ve değerlendirmelerinizle kazandığınız rozetleri takip edin.
+                        @{{ user.username }} • Liderlik sıralaması, kazandığınız rozetlerin zorluk seviyelerine göre verdiği puanların toplamıyla hesaplanır.
                     </p>
                 </div>
                 <div class="col-lg-4 text-lg-end">
@@ -39,7 +48,7 @@
                             <i class="fa-solid fa-trophy"></i>
                         </div>
                         <div>
-                            <div class="small text-muted fw-semibold">Katkı Puanım</div>
+                            <div class="small text-muted fw-semibold">Rozet Puanım</div>
                             <div class="h4 fw-bold text-dark mb-0 font-monospace">{{ gamification.contribution_score }}</div>
                         </div>
                     </div>
@@ -62,11 +71,13 @@
                 <div class="card border-0 shadow-sm rounded-4 p-3 bg-white h-100">
                     <div class="d-flex align-items-center gap-3">
                         <div class="stat-strip-icon icon-amber flex-shrink-0">
-                            <i class="fa-solid fa-download"></i>
+                            <i class="fa-solid fa-bookmark"></i>
                         </div>
                         <div>
-                            <div class="small text-muted fw-semibold">Toplam İndirme</div>
-                            <div class="h4 fw-bold text-dark mb-0 font-monospace">{{ gamification.total_downloads }}</div>
+                            <div class="small text-muted fw-semibold">İndirme & Kaydetme</div>
+                            <div class="h6 fw-bold text-dark mb-0">
+                                {{ gamification.total_downloads }} İndirme <span class="text-muted fw-normal">•</span> {{ gamification.total_bookmarks_received }} Kayıt
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -102,13 +113,17 @@
             <div class="row g-3">
                 {% for b in gamification.badges %}
                 <div class="col-md-6 col-lg-4">
-                    <div class="p-3 rounded-3 border bg-light h-100">
-                        <div class="mb-2">
+                    <div class="p-3 rounded-3 border bg-light h-100 d-flex flex-column">
+                        <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
                             <span class="user-badge-pill badge-{{ b.color }} px-3 py-1 fs-6">
                                 <i class="fa-solid {{ b.icon }} me-2"></i>{{ b.name }}
                             </span>
+                            <span class="badge bg-teal text-white font-monospace flex-shrink-0">+{{ b.points }} Puan</span>
                         </div>
-                        <p class="small text-muted mb-0">{{ b.desc }}</p>
+                        <p class="small text-muted mb-2">{{ b.desc }}</p>
+                        <div class="mt-auto">
+                            <span class="badge-tier-pill badge-tier-{{ tier_class(b.difficulty) }}">{{ b.difficulty }}</span>
+                        </div>
                     </div>
                 </div>
                 {% endfor %}
@@ -128,9 +143,9 @@
         <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4">
             <div class="mb-3 pb-2 border-bottom">
                 <h2 class="h5 fw-bold text-dark mb-1">
-                    <i class="fa-solid fa-list-check text-teal me-2"></i>Tüm Rozetler & İlerleme
+                    <i class="fa-solid fa-list-check text-teal me-2"></i>Tüm Rozetler & İlerleme ({{ gamification.all_badges|length }})
                 </h2>
-                <p class="small text-muted mb-0">Platformdaki tüm rozetleri ve her bir hedefe ne kadar yaklaştığınızı görün.</p>
+                <p class="small text-muted mb-0">Her rozet zorluk seviyesine göre farklı puan kazandırır. Tüm hedefleri ve mevcut ilerlemenizi aşağıdan takip edebilirsiniz.</p>
             </div>
             <div class="row g-3">
                 {% for b in gamification.all_badges %}
@@ -149,6 +164,10 @@
                                 <i class="fa-solid fa-lock me-1"></i>Kilitli
                             </span>
                             {% endif %}
+                        </div>
+                        <div class="d-flex align-items-center gap-2 mb-2">
+                            <span class="badge-tier-pill badge-tier-{{ tier_class(b.difficulty) }}">{{ b.difficulty }}</span>
+                            <span class="small fw-bold font-monospace text-teal">+{{ b.points }} Puan</span>
                         </div>
                         <p class="small text-muted mb-3">{{ b.desc }}</p>
                         <div class="mt-auto">
@@ -180,14 +199,17 @@
         <!-- PUANLAMA KURALI BİLGİ ŞERİDİ -->
         <div class="p-3 rounded-4 border bg-light text-center small text-muted">
             <i class="fa-solid fa-circle-info text-teal me-1"></i>
-            <strong class="text-dark">Puanlama Kuralı:</strong>
-            Onaylı Not <strong class="text-teal">+20</strong>
+            <strong class="text-dark">Liderlik Puanlama Kuralı (Zorluk Seviyeli Rozet Puanları):</strong>
+            Başlangıç <strong class="text-teal">+15–25</strong>
             <span class="mx-2">•</span>
-            İndirme <strong class="text-teal">+2</strong>
+            Orta <strong class="text-teal">+40–65</strong>
             <span class="mx-2">•</span>
-            Faydalı Oyu <strong class="text-teal">+3</strong>
+            Zor <strong class="text-teal">+100–150</strong>
             <span class="mx-2">•</span>
-            Yorum <strong class="text-teal">+5</strong>
+            Efsane <strong class="text-teal">+250–300</strong>
+            <span class="mx-2">•</span>
+            Özel <strong class="text-teal">+150</strong>
+            <span class="ms-2">(Eşitlik halinde: Rozet Sayısı → Onaylı Not → İndirme → Beğeni)</span>
         </div>
     </div>
 </section>

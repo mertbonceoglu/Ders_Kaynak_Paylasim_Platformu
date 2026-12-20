@@ -1778,6 +1778,8 @@ input.filter-select[readonly] {
 .user-badge-pill.badge-teal    { background: var(--primary-50); color: var(--primary-700); border-color: var(--primary-200); }
 .user-badge-pill.badge-info    { background: #f0f9ff; color: #0369a1; border-color: #bae6fd; }
 .user-badge-pill.badge-dark    { background: #f1f5f9; color: #0f172a; border-color: #cbd5e1; }
+.user-badge-pill.badge-purple  { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.user-badge-pill.badge-rose    { background: #fff1f2; color: #be123c; border-color: #fecdd3; }
 
 [data-theme="dark"] .user-badge-pill.badge-success { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
 [data-theme="dark"] .user-badge-pill.badge-primary { background: rgba(59, 130, 246, 0.16); color: #93c5fd; border-color: rgba(59, 130, 246, 0.35); }
@@ -1786,6 +1788,31 @@ input.filter-select[readonly] {
 [data-theme="dark"] .user-badge-pill.badge-teal    { background: rgba(20, 184, 166, 0.18); color: #5eead4; border-color: rgba(45, 212, 191, 0.35); }
 [data-theme="dark"] .user-badge-pill.badge-info    { background: rgba(14, 165, 233, 0.16); color: #7dd3fc; border-color: rgba(14, 165, 233, 0.35); }
 [data-theme="dark"] .user-badge-pill.badge-dark    { background: rgba(148, 163, 184, 0.18); color: #e2e8f0; border-color: rgba(148, 163, 184, 0.35); }
+[data-theme="dark"] .user-badge-pill.badge-purple  { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; border-color: rgba(139, 92, 246, 0.38); }
+[data-theme="dark"] .user-badge-pill.badge-rose    { background: rgba(244, 63, 94, 0.18); color: #fda4af; border-color: rgba(244, 63, 94, 0.38); }
+
+.badge-tier-pill {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--neutral-border);
+  background: var(--neutral-surface-2);
+  color: var(--neutral-muted);
+  white-space: nowrap;
+}
+
+.badge-tier-baslangic { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.badge-tier-orta      { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.badge-tier-zor       { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.badge-tier-efsane    { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.badge-tier-ozel      { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+
+[data-theme="dark"] .badge-tier-baslangic { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
+[data-theme="dark"] .badge-tier-orta      { background: rgba(59, 130, 246, 0.16); color: #93c5fd; border-color: rgba(59, 130, 246, 0.35); }
+[data-theme="dark"] .badge-tier-zor       { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
+[data-theme="dark"] .badge-tier-efsane    { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+[data-theme="dark"] .badge-tier-ozel      { background: rgba(139, 92, 246, 0.18); color: #c4b5fd; border-color: rgba(139, 92, 246, 0.38); }
 
 .lb-rank {
   display: inline-flex;

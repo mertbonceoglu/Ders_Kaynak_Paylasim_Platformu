@@ -648,10 +648,25 @@ def index():
 
     current_user = get_current_user()
     user_votes_map: dict[int, str] = {}
-    if current_user and notes:
+    bookmark_counts_map: dict[int, int] = {}
+    user_bookmarked_ids: set[int] = set()
+    if notes:
         note_ids = [n.id for n in notes]
-        for v in NoteVote.query.filter(NoteVote.user_id == current_user.id, NoteVote.note_id.in_(note_ids)).all():
-            user_votes_map[v.note_id] = v.vote_type
+        for bm_note_id, bm_cnt in (
+            db.session.query(Bookmark.note_id, func.count(Bookmark.id))
+            .filter(Bookmark.note_id.in_(note_ids))
+            .group_by(Bookmark.note_id)
+            .all()
+        ):
+            bookmark_counts_map[bm_note_id] = bm_cnt
+        if current_user:
+            for v in NoteVote.query.filter(NoteVote.user_id == current_user.id, NoteVote.note_id.in_(note_ids)).all():
+                user_votes_map[v.note_id] = v.vote_type
+            user_bookmarked_ids = {
+                row[0] for row in db.session.query(Bookmark.note_id)
+                .filter(Bookmark.user_id == current_user.id, Bookmark.note_id.in_(note_ids))
+                .all()
+            }
 
     return render_template(
         'index.html',
@@ -665,6 +680,8 @@ def index():
         total_upvotes=total_upvotes,
         academic_catalog=get_academic_catalog_tree(),
         user_votes_map=user_votes_map,
+        bookmark_counts_map=bookmark_counts_map,
+        user_bookmarked_ids=user_bookmarked_ids,
         current_university=university,
         current_faculty=faculty,
         current_department=department,
@@ -1539,11 +1556,23 @@ def api_toggle_bookmark(note_id):
     if existing:
         db.session.delete(existing)
         db.session.commit()
-        return jsonify({'success': True, 'bookmarked': False, 'message': 'Not kaydedilenlerden çıkarıldı.'})
+        bookmark_count = Bookmark.query.filter_by(note_id=note.id).count()
+        return jsonify({
+            'success': True,
+            'bookmarked': False,
+            'bookmark_count': bookmark_count,
+            'message': 'Not kaydedilenlerden çıkarıldı.',
+        })
 
     db.session.add(Bookmark(user_id=user.id, note_id=note.id))
     db.session.commit()
-    return jsonify({'success': True, 'bookmarked': True, 'message': 'Not kaydedilenlerinize eklendi!'})
+    bookmark_count = Bookmark.query.filter_by(note_id=note.id).count()
+    return jsonify({
+        'success': True,
+        'bookmarked': True,
+        'bookmark_count': bookmark_count,
+        'message': 'Not kaydedilenlerinize eklendi!',
+    })
 
 
 @app.route('/takvim')
@@ -1997,6 +2026,7 @@ def note_detail(id):
     if current_user:
         existing_vote = NoteVote.query.filter_by(user_id=current_user.id, note_id=note.id).first()
         user_vote = existing_vote.vote_type if existing_vote else None
+    bookmark_count = Bookmark.query.filter_by(note_id=note.id).count()
     is_bookmarked = bool(
         current_user and Bookmark.query.filter_by(user_id=current_user.id, note_id=note.id).first()
     )
@@ -2015,6 +2045,7 @@ def note_detail(id):
         related_notes=related_notes,
         comments=comments,
         is_bookmarked=is_bookmarked,
+        bookmark_count=bookmark_count,
         note_unlocked=note_unlocked,
         can_preview_this_note=can_preview_this_note,
         can_moderate_this_note=can_moderate_this_note,

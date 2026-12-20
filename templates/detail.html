@@ -385,6 +385,7 @@
                             data-note-id="{{ note.id }}">
                         <i class="fa-{% if is_bookmarked %}solid{% else %}regular{% endif %} fa-bookmark me-1"></i>
                         <span class="bookmark-label">{% if is_bookmarked %}Kaydedildi (Favori){% else %}Notu Kaydet (Favorile){% endif %}</span>
+                        (<span class="bookmark-count">{{ bookmark_count }}</span>)
                     </button>
                 </div>
                 {% endif %}

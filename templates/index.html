@@ -290,6 +290,17 @@
                                 <i class="fa-regular fa-thumbs-down"></i>
                                 <span class="vote-count">{{ note.downvotes }}</span>
                             </button>
+                            <button
+                                type="button"
+                                class="btn-vote btn-bookmark btn-bookmark-compact {% if note.id in user_bookmarked_ids %}bookmarked{% endif %}"
+                                data-note-id="{{ note.id }}"
+                                data-compact-bookmark="1"
+                                title="{% if note.id in user_bookmarked_ids %}Kaydedilenlerden Çıkar{% else %}Notu Kaydet{% endif %}"
+                                aria-label="Notu Kaydet"
+                            >
+                                <i class="fa-{% if note.id in user_bookmarked_ids %}solid{% else %}regular{% endif %} fa-bookmark"></i>
+                                <span class="bookmark-count">{{ bookmark_counts_map.get(note.id, 0) }}</span>
+                            </button>
                         </div>
 
                         <div class="d-flex align-items-center gap-1">
@@ -388,6 +399,17 @@
                                 >
                                     <i class="fa-regular fa-thumbs-down"></i>
                                     <span class="vote-count">{{ note.downvotes }}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn-vote btn-bookmark btn-bookmark-compact {% if note.id in user_bookmarked_ids %}bookmarked{% endif %}"
+                                    data-note-id="{{ note.id }}"
+                                    data-compact-bookmark="1"
+                                    title="{% if note.id in user_bookmarked_ids %}Kaydedilenlerden Çıkar{% else %}Notu Kaydet{% endif %}"
+                                    aria-label="Notu Kaydet"
+                                >
+                                    <i class="fa-{% if note.id in user_bookmarked_ids %}solid{% else %}regular{% endif %} fa-bookmark"></i>
+                                    <span class="bookmark-count">{{ bookmark_counts_map.get(note.id, 0) }}</span>
                                 </button>
                             </div>
 

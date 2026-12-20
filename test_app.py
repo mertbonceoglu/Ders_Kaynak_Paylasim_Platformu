@@ -1383,15 +1383,29 @@ def test_bookmarks_exam_schedule_and_notifications(client):
     """Favorileme, sınav takvimi ekleme ve eşleşen ders notu onayında otomatik bildirim testleri."""
     _register_user(client, username='takvim_ogrenci')
 
-    # 1. Notu favorilere ekle -> /kaydedilen-notlar sayfasında görünmeli -> tekrar tıklayınca çıkmalı
+    # 1. Kart ve liste görünümünde kompakt kaydetme butonu + sayaç (başlangıçta 0)
+    for path in ('/', '/?view=list'):
+        html_before = client.get(path).data.decode('utf-8')
+        assert 'btn-bookmark-compact' in html_before
+        assert '<span class="bookmark-count">0</span>' in html_before
+
+    # Notu favorilere ekle -> /kaydedilen-notlar, kart, liste ve detayda sayı 1 görünmeli -> tekrar tıklayınca 0 olmalı
     bm1 = client.post('/api/bookmarks/1')
     assert bm1.status_code == 200
     assert bm1.get_json()['bookmarked'] is True
+    assert bm1.get_json()['bookmark_count'] == 1
     assert 'İşletim Sistemleri Temel Notları'.encode('utf-8') in client.get('/kaydedilen-notlar').data
+
+    for path in ('/', '/?view=list'):
+        html_after = client.get(path).data.decode('utf-8')
+        assert 'btn-bookmark-compact bookmarked' in html_after
+        assert '<span class="bookmark-count">1</span>' in html_after
+    assert '<span class="bookmark-count">1</span>' in client.get('/not/1').data.decode('utf-8')
 
     bm2 = client.post('/api/bookmarks/1')
     assert bm2.status_code == 200
     assert bm2.get_json()['bookmarked'] is False
+    assert bm2.get_json()['bookmark_count'] == 0
     assert 'İşletim Sistemleri Temel Notları'.encode('utf-8') not in client.get('/kaydedilen-notlar').data
 
     # 2. Sınav takvimine gelecek tarihli bir ders ekle

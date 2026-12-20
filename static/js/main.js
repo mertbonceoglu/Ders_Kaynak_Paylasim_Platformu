@@ -1746,6 +1746,7 @@ function initBookmarkButtons() {
     document.addEventListener('click', async (e) => {
         const btn = e.target.closest('.btn-bookmark');
         if (!btn || btn.disabled) return;
+        e.preventDefault();
         const noteId = btn.dataset.noteId;
         if (!noteId) return;
         btn.disabled = true;
@@ -1765,16 +1766,34 @@ function initBookmarkButtons() {
                 return;
             }
             if (resp.ok && data.success) {
-                const icon = btn.querySelector('i');
-                const label = btn.querySelector('.bookmark-label');
-                if (data.bookmarked) {
-                    btn.classList.remove('btn-outline-action');
-                    btn.classList.add('btn-warning', 'text-dark', 'fw-semibold');
-                    if (icon) icon.className = 'fa-solid fa-bookmark me-1';
-                    if (label) label.textContent = 'Kaydedildi (Favori)';
-                } else {
-                    if (btn.dataset.removeCard === '1') {
-                        const cardCol = btn.closest('.saved-note-col');
+                const isBookmarked = Boolean(data.bookmarked);
+                document.querySelectorAll(`.btn-bookmark[data-note-id="${noteId}"]`).forEach(targetBtn => {
+                    const icon = targetBtn.querySelector('i');
+                    const countEl = targetBtn.querySelector('.bookmark-count');
+                    if (countEl && typeof data.bookmark_count === 'number') {
+                        countEl.textContent = String(data.bookmark_count);
+                    }
+
+                    const isCompact = targetBtn.dataset.compactBookmark === '1'
+                        || targetBtn.classList.contains('btn-bookmark-compact');
+
+                    if (isCompact) {
+                        targetBtn.classList.toggle('bookmarked', isBookmarked);
+                        targetBtn.title = isBookmarked ? 'Kaydedilenlerden Çıkar' : 'Notu Kaydet';
+                        if (icon) {
+                            icon.className = isBookmarked ? 'fa-solid fa-bookmark' : 'fa-regular fa-bookmark';
+                        }
+                        return;
+                    }
+
+                    const label = targetBtn.querySelector('.bookmark-label');
+                    if (isBookmarked) {
+                        targetBtn.classList.remove('btn-outline-action');
+                        targetBtn.classList.add('btn-warning', 'text-dark', 'fw-semibold');
+                        if (icon) icon.className = 'fa-solid fa-bookmark me-1';
+                        if (label) label.textContent = 'Kaydedildi (Favori)';
+                    } else if (targetBtn.dataset.removeCard === '1') {
+                        const cardCol = targetBtn.closest('.saved-note-col');
                         if (cardCol) cardCol.remove();
                         const remaining = document.querySelectorAll('#savedNotesGrid .saved-note-col').length;
                         const countBadge = document.getElementById('savedNotesCountBadge');
@@ -1791,12 +1810,12 @@ function initBookmarkButtons() {
                             if (emptyState) emptyState.classList.remove('d-none');
                         }
                     } else {
-                        btn.classList.remove('btn-warning', 'text-dark', 'fw-semibold');
-                        btn.classList.add('btn-outline-action');
+                        targetBtn.classList.remove('btn-warning', 'text-dark', 'fw-semibold');
+                        targetBtn.classList.add('btn-outline-action');
                         if (icon) icon.className = 'fa-regular fa-bookmark me-1';
                         if (label) label.textContent = 'Notu Kaydet (Favorile)';
                     }
-                }
+                });
                 showToast(data.message, 'success');
             } else {
                 showToast(data.message || 'İşlem başarısız.', 'error');

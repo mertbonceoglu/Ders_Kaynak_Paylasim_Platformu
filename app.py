@@ -754,6 +754,8 @@ def register():
             error_msg = 'Lütfen şifre kurtarma için geçerli bir gizli soru seçiniz.'
         elif len(norm_sec_answer) < 2:
             error_msg = 'Gizli soru cevabı en az 2 karakter olmalıdır.'
+        elif norm_sec_answer == _normalize_security_answer(username):
+            error_msg = 'Gizli soru cevabı kullanıcı adınızla aynı olamaz. Lütfen kendi belirlediğiniz bir cevap yazınız.'
         elif not first_name or not last_name:
             error_msg = 'Ad ve soyad alanları zorunludur.'
         elif not is_clean_fn:
@@ -1032,6 +1034,13 @@ def profile_change_security_question():
         return redirect(target)
     if len(norm_answer) < 2:
         flash('Gizli soru cevabı en az 2 karakter olmalıdır.', 'danger')
+        return redirect(target)
+    if norm_answer == _normalize_security_answer(user.username):
+        flash(
+            'Gizli soru cevabı kullanıcı adınızla aynı olamaz. '
+            'Tarayıcınız kullanıcı adınızı otomatik doldurduysa silip kendi cevabınızı yazınız.',
+            'danger',
+        )
         return redirect(target)
 
     user.security_question = security_question

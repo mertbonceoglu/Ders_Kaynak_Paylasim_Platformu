@@ -186,7 +186,7 @@
                     </div>
 
                     <!-- GİZLİ GÜVENLİK SORUSU GÜNCELLEME -->
-                    <form method="POST" action="{{ url_for('profile_change_security_question') }}" class="mt-3 p-3 rounded-3 bg-light border">
+                    <form method="POST" action="{{ url_for('profile_change_security_question') }}" autocomplete="off" class="mt-3 p-3 rounded-3 bg-light border">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                             <h3 class="h6 fw-bold text-dark mb-0">
@@ -203,8 +203,8 @@
                         {% else %}
                         <div class="small text-warning mb-2 fw-semibold">Şifre kurtarma için henüz gizli soru tanımlamadınız. Aşağıdan hemen belirleyebilirsiniz.</div>
                         {% endif %}
-                        <div class="row g-2 align-items-end">
-                            <div class="col-md-5">
+                        <div class="row g-2 mb-2">
+                            <div class="col-12">
                                 <label for="secQSelect" class="form-label small fw-bold">Güvenlik Sorusu</label>
                                 <select class="form-select form-select-sm" id="secQSelect" name="security_question" required>
                                     <option value="" disabled {% if not user.security_question %}selected{% endif %}>Soru seçiniz...</option>
@@ -213,16 +213,21 @@
                                     {% endfor %}
                                 </select>
                             </div>
-                            <div class="col-md-4">
-                                <label for="secQAnswer" class="form-label small fw-bold">Yeni Cevap</label>
-                                <input type="text" class="form-control form-control-sm" id="secQAnswer" name="security_answer" minlength="2" maxlength="120" placeholder="Yeni cevap" required>
+                        </div>
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-5 order-md-2">
+                                <label for="secQCurPw" class="form-label small fw-bold">Mevcut Şifre (Onay)</label>
+                                <input type="password" class="form-control form-control-sm" id="secQCurPw" name="current_password" autocomplete="new-password" placeholder="Hesap şifreniz" required>
                             </div>
-                            <div class="col-md-3">
-                                <label for="secQCurPw" class="form-label small fw-bold">Mevcut Şifre</label>
-                                <input type="password" class="form-control form-control-sm" id="secQCurPw" name="current_password" autocomplete="current-password" required>
+                            <div class="col-md-7 order-md-1">
+                                <label for="secQAnswer" class="form-label small fw-bold">Gizli Sorunun Cevabı</label>
+                                <input type="text" class="form-control form-control-sm" id="secQAnswer" name="security_answer" minlength="2" maxlength="120" autocomplete="one-time-code" placeholder="Kendi belirlediğiniz gizli cevabı yazın" required>
                             </div>
                         </div>
-                        <div class="text-end mt-2">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                            <div class="form-text small text-muted mb-0">
+                                <i class="fa-solid fa-shield-halved text-teal me-1"></i>Cevabınız şifrelenerek (hash) saklanır ve kullanıcı adınızla aynı olamaz.
+                            </div>
                             <button type="submit" class="btn btn-sm btn-outline-action px-3 fw-semibold">
                                 <i class="fa-solid fa-floppy-disk me-1"></i> Gizli Soruyu Kaydet
                             </button>

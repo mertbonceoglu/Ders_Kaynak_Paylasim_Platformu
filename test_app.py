@@ -2153,6 +2153,23 @@ def test_password_recovery_via_security_question_and_admin_reset(client):
     assert client.post('/giris', data={'username': 'kurtarma_test', 'password': 'yeniSifre99'}, follow_redirects=False).status_code == 302
 
     # Profil üzerinden gizli soru güncelleme
+    prof_html = client.get('/profil').data.decode('utf-8')
+    assert 'id="secQAnswer"' in prof_html
+    assert 'autocomplete="one-time-code"' in prof_html
+    assert 'autocomplete="new-password"' in prof_html
+    assert prof_html.index('id="secQCurPw"') < prof_html.index('id="secQAnswer"')
+
+    # Tarayıcı otomatik doldurma koruması: kullanıcı adıyla aynı gizli cevap reddedilmeli
+    bad_sq = client.post('/profil/gizli-soru', data={
+        'current_password': 'yeniSifre99',
+        'security_question': 'first_pet',
+        'security_answer': 'kurtarma_test',
+    }, follow_redirects=True)
+    assert bad_sq.status_code == 200
+    assert 'kullanıcı adınızla aynı olamaz'.encode('utf-8') in bad_sq.data
+    with app.app_context():
+        assert User.query.filter_by(username='kurtarma_test').first().security_question == 'first_teacher'
+
     upd_sq = client.post('/profil/gizli-soru', data={
         'current_password': 'yeniSifre99',
         'security_question': 'first_pet',

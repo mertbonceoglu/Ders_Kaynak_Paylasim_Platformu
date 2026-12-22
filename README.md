@@ -84,3 +84,13 @@ Render'ın ücretsiz web servisinde yerel disk geçici olduğu için canlı orta
      - `SUPABASE_BUCKET`: `notes`
    - Deploy tamamlandığında `init_db.py` tabloları otomatik oluşturur ve hem veritabanı hem de yüklenen tüm PDF'ler kalıcı olarak saklanır.
    - Sağlık kontrolü ve Render/cronjob uyandırma istekleri için hafif `/health` uç noktası kullanılabilir.
+
+---
+
+## Proje Ekibi
+
+- **Mert Bönceoğlu** — `233311006`
+- **Serdar Özen** — `233311026`
+- **Ayşe Ennur Pekdemir** — `233311035`
+- **Taha Kazım Gölbaşı** — `233311032`
+- **Betül Avcı** — `233311044`

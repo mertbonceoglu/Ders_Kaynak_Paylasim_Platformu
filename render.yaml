@@ -12,7 +12,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: ADMIN_PASSWORD
-        value: selfsite
+        sync: false
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL

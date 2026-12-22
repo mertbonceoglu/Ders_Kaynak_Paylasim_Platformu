@@ -636,7 +636,7 @@ def index():
     )
     filtered_query = _apply_note_sort(filtered_query, sort_by)
 
-    per_page = 20 if view_mode == 'list' else 16
+    per_page = 20 if view_mode == 'list' else 12
     pagination = filtered_query.paginate(page=page, per_page=per_page, error_out=False)
     notes = pagination.items
 
